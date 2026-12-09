@@ -6,8 +6,8 @@ const sequelize = new Sequelize(process.env.DATABASE_URL, {
   dialectOptions: {
     ssl: {
       require: true,
-      rejectUnauthorized: false 
-    }
+      rejectUnauthorized: false,
+    },
   },
   logging: (msg) => {
     if (process.env.NODE_ENV === 'development') logger.debug(msg);
@@ -18,24 +18,14 @@ const sequelize = new Sequelize(process.env.DATABASE_URL, {
 const User = require('./User')(sequelize);
 const Activity = require('./Activity')(sequelize);
 const EmissionEntry = require('./EmissionEntry')(sequelize);
-const CarbonCredit = require('./CarbonCredit')(sequelize);
-const Organization = require('./Organization')(sequelize);
-const ScopeReport = require('./ScopeReport')(sequelize);
 const AuditLog = require('./AuditLog')(sequelize);
 const Message = require('./Message')(sequelize);
-
 
 User.hasMany(EmissionEntry, { foreignKey: 'userId', as: 'emissions' });
 EmissionEntry.belongsTo(User, { foreignKey: 'userId' });
 
 Activity.hasMany(EmissionEntry, { foreignKey: 'activityId', as: 'entries' });
 EmissionEntry.belongsTo(Activity, { foreignKey: 'activityId', as: 'activity' });
-
-Organization.hasMany(ScopeReport, { foreignKey: 'organizationId', as: 'scopeReports' });
-ScopeReport.belongsTo(Organization, { foreignKey: 'organizationId' });
-
-User.hasMany(CarbonCredit, { foreignKey: 'userId', as: 'credits' });
-CarbonCredit.belongsTo(User, { foreignKey: 'userId' });
 
 User.hasMany(AuditLog, { foreignKey: 'userId', as: 'auditLogs' });
 AuditLog.belongsTo(User, { foreignKey: 'userId' });
@@ -50,9 +40,6 @@ module.exports = {
   User,
   Activity,
   EmissionEntry,
-  CarbonCredit,
-  Organization,
-  ScopeReport,
   AuditLog,
   Message,
 };

@@ -2,59 +2,13 @@ import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { X, Send, Minimize2 } from 'lucide-react';
 import clsx from 'clsx';
 import axios from 'axios';
-import { COUNTRY_AVERAGES } from '../utils/helpers';
 
-const buildSystemPrompt = (user, dashboardData) => {
-  const firstName = user?.name?.split(' ')[0] || 'the user';
-  const monthlyKg = dashboardData?.monthlyKg ?? 0;
-  const streak = user?.streakDays ?? 0;
-  const points = user?.points ?? 0;
-  const badges = (user?.earnedBadges ?? []).join(', ') || 'none yet';
-  const topCat = dashboardData?.topCategory || 'nothing logged yet';
-  const totalLogs = dashboardData?.totalLogs ?? 0;
-  const country = user?.country || 'IND';
-  const countryAvg = COUNTRY_AVERAGES[country]?.kgPerMonth || 400;
-  const vsAvg = monthlyKg > 0
-    ? monthlyKg < countryAvg
-      ? `${Math.round(((countryAvg - monthlyKg) / countryAvg) * 100)}% BELOW country average — celebrate this`
-      : `${Math.round(((monthlyKg - countryAvg) / countryAvg) * 100)}% ABOVE country average — gently encourage improvement`
-    : 'no emissions logged yet this month';
-
-  return `You are CarbonBot, the built-in AI assistant for CarbonTrace — a personal carbon footprint tracking app. You are friendly, specific, and data-driven.
-
-═══ LIVE DASHBOARD DATA — always reference this in your answers ═══
-User's name: ${firstName}
-This month's CO₂: ${monthlyKg > 0 ? Math.round(monthlyKg) + ' kg CO₂e' : 'nothing logged yet'}
-vs country average (${country}, ${countryAvg} kg/mo): ${vsAvg}
-Streak: ${streak} days  |  Points: ${points}  |  Activities logged: ${totalLogs}
-Top emission source: ${topCat}
-Badges earned: ${badges}
-═══════════════════════════════════════════════════════════════════
-
-CarbonTrace emission factors (use exact numbers):
-Transport: Petrol car 0.17 kg/km, EV 0.053 kg/km, Bus/Metro 0.105 kg/km, Flight 0.246 kg/km, Bicycle 0 kg/km
-Food: Chicken/Fish 1.5 kg/serving, Paneer/Dairy 2.0 kg, Dal/Rice 1.2 kg, Street food 1.0 kg, Vegan 0.8 kg
-Shopping: Clothing 0.5 kg/USD (~₹92.5), Electronics 1.2 kg/USD (~₹92.5), Furniture 0.8 kg/USD (~₹92.5)
-India electricity: 0.82 kg CO₂ per kWh
-Points: +2 per log, +5 low-carbon bonus (<2 kg), +5 daily login, +10 registration
-Paris target: 208 kg/month; ${country} avg: ${countryAvg} kg/month; World avg: 400 kg/month
-Challenges: No-Meat Week +60, Green Commute +50, 5-Day Logger +40, Light Footprint +80, Cycle Hero +45, Plant Power +35, Zero Waste Week +55, Solar Saver +70
-
-Your rules:
-- ALWAYS use ${firstName}'s real numbers. Say "your ${Math.round(monthlyKg)} kg this month" not just "your emissions".
-- Give specific, actionable answers with exact numbers.
-- Be encouraging — celebrate streaks, badges, low emissions.
-- Keep responses to 3-5 sentences unless a detailed explanation is needed.
-- Use 1-2 emojis per response, not more.
-- Address ${firstName} naturally in conversation, not every sentence.
-- If asked something unrelated to carbon/climate/CarbonTrace, politely redirect.`;
-};
 
 const FALLBACK_RESPONSES = [
-  "🚲 Cycling instead of driving 5 km/day saves ~310 kg CO₂/year (5 × 365 × 0.17). Log it under Transport → Bicycle/Walk to earn your Cycle Hero challenge.",
+  "🚲 Cycling instead of driving 5 km/day saves ~300 kg CO₂e/year (5 × 365 × 0.1645, DEFRA 2023 petrol car). Log it under Transport → Bicycle/Walk to earn your Cycle Hero challenge.",
   "🥗 Switching one chicken meal to plant-based saves ~0.7 kg CO₂. Log 7 plant-based meals this week to complete No-Meat Week for +60 pts!",
-  "📊 The Paris 2030 target is 208 kg CO₂/month per person. Log activities daily to see exactly how you compare.",
-  "⚡ India's grid emits 0.82 kg CO₂ per kWh — one of the world's highest. Energy-efficient appliances and solar panels make a measurable difference.",
+  "📊 A 1.5 °C-aligned 2030 target is about 208 kg CO₂e/month per person (≈2.5 t/year). Log activities daily to see exactly how you compare.",
+  "⚡ India's grid emits about 0.675 kg CO₂ per kWh (CEA, FY2025-26) — still higher than many countries. Energy-efficient appliances and solar panels make a measurable difference.",
   "🏆 To earn Century Club badge, reach 100 total points. Log 5 activities (+10 pts), daily logins (+5/day), claim a weekly challenge!",
 ];
 let fallbackIndex = 0;
@@ -102,15 +56,15 @@ export default function CarbonBot({ user, emissions = [] }) {
   }, [firstName, dashboardData.monthlyKg, user?.earnedBadges?.length, user?.streakDays]);
   const quickSuggestions = useMemo(() => {
     if (!dashboardData.monthlyKg) {
-      return ['What should I log first? 🌱', 'How do I earn points? ⭐', 'What is the Paris target? 🌍', 'Which food saves most CO₂?'];
+      return ['What should I log first? 🌱', 'How do I earn points? ⭐', 'What is the 2030 target? 🌍', 'Which food saves most CO₂?'];
     }
     if (dashboardData.topCategory === 'transport') {
-      return ['How do I reduce transport emissions?', 'How to complete Green Commute? 🚌', 'How do I earn more points? ⭐', 'What is the Paris target? 🌍'];
+      return ['How do I reduce transport emissions?', 'How to complete Green Commute? 🚌', 'How do I earn more points? ⭐', 'What is the 2030 target? 🌍'];
     }
     if (dashboardData.topCategory === 'food') {
-      return ['How to reduce food emissions?', 'How to complete No-Meat Week? 🥗', 'How do I earn more points? ⭐', 'What is the Paris target? 🌍'];
+      return ['How to reduce food emissions?', 'How to complete No-Meat Week? 🥗', 'How do I earn more points? ⭐', 'What is the 2030 target? 🌍'];
     }
-    return ['How to complete challenges? 🏆', 'Which activity saves most CO₂?', 'How do I earn more points? ⭐', 'What is the Paris target? 🌍'];
+    return ['How to complete challenges? 🏆', 'Which activity saves most CO₂?', 'How do I earn more points? ⭐', 'What is the 2030 target? 🌍'];
   }, [dashboardData.monthlyKg, dashboardData.topCategory]);
   
   const [open, setOpen] = useState(false);
@@ -167,10 +121,7 @@ export default function CarbonBot({ user, emissions = [] }) {
     setLoading(true);
 
     try {
-      const systemPrompt = buildSystemPrompt(user, dashboardData);
-
       const res = await axios.post('/api/ai/chat', {
-        system: systemPrompt,
         messages: updatedMessages.slice(-8),
       });
       const reply = res.data?.reply;
@@ -185,7 +136,7 @@ export default function CarbonBot({ user, emissions = [] }) {
     } finally {
       setLoading(false);
     }
-  }, [loading, open, user, dashboardData]);
+  }, [loading, open]);
 
   const sendMessage = () => {
     if (!input.trim()) return;

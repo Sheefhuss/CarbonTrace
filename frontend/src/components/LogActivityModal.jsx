@@ -1,42 +1,24 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { X, CheckCircle, Zap, Leaf } from 'lucide-react';
 import { useEmissions } from '../hooks/useData';
 import { co2Equivalents } from '../utils/helpers';
 import clsx from 'clsx';
 
-const ACTIVITIES = {
-  transport: {
-    label: 'Transport',
-    icon: '🚗',
-    options: [
-      { value: 'Personal Car (Gasoline)', label: 'Petrol / CNG Car',  emoji: '🚗', unit: 'km',       factor: 0.170, hint: 'km driven today'  },
-      { value: 'Personal Car (EV)',       label: 'Electric Vehicle',   emoji: '⚡', unit: 'km',       factor: 0.053, hint: 'km driven today'  },
-      { value: 'Bus / Public Transit',    label: 'Bus / Metro / Auto', emoji: '🚌', unit: 'km',       factor: 0.105, hint: 'km travelled'      },
-      { value: 'Flight (Domestic)',       label: 'Domestic Flight',    emoji: '✈️', unit: 'km',       factor: 0.246, hint: 'one-way distance'  },
-      { value: 'Bicycle / Walk',          label: 'Bicycle / Walking',  emoji: '🚲', unit: 'km',       factor: 0,     hint: 'zero emissions!'   },
-    ],
-  },
-  food: {
-    label: 'Food',
-    icon: '🍽️',
-    options: [
-      { value: 'White Meat (Chicken / Fish / Seafood)',     label: 'Chicken / Fish',         emoji: '🍗', unit: 'servings', factor: 1.5, hint: 'number of meals' },
-      { value: 'Vegetarian (Dairy-Heavy / Paneer / Ghee)',  label: 'Veg with Dairy (Paneer)', emoji: '🧀', unit: 'servings', factor: 2.0, hint: 'number of meals' },
-      { value: 'Vegetarian (Standard Dal / Rice / Sabzi)',  label: 'Dal / Rice / Sabzi',      emoji: '🍛', unit: 'servings', factor: 1.2, hint: 'number of meals' },
-      { value: 'Fast Food / Street Food (Mixed)',           label: 'Street Food / Fast Food', emoji: '🍔', unit: 'servings', factor: 1.0, hint: 'number of meals' },
-      { value: 'Vegan (Strictly Plant-Based)',              label: 'Fully Plant-Based',       emoji: '🥦', unit: 'servings', factor: 0.8, hint: 'number of meals' },
-    ],
-  },
-  shopping: {
-    label: 'Shopping',
-    icon: '🛍️',
-    options: [
-      { value: 'Clothing / Fast Fashion', label: 'Clothing / Fashion',     emoji: '👕', unit: 'USD', factor: 0.5, hint: 'amount spent' },
-      { value: 'Electronics',             label: 'Electronics / Gadgets',  emoji: '📱', unit: 'USD', factor: 1.2, hint: 'amount spent' },
-      { value: 'Furniture',               label: 'Furniture / Home Goods', emoji: '🛋️', unit: 'USD', factor: 0.8, hint: 'amount spent' },
-    ],
-  },
+const TAB_META = {
+  transport: { label: 'Transport', icon: '🚗' },
+  food: { label: 'Food', icon: '🍽️' },
+  shopping: { label: 'Shopping', icon: '🛍️' },
+  housing: { label: 'Energy', icon: '⚡' },
 };
+const TAB_ORDER = ['transport', 'food', 'shopping', 'housing'];
+
+const UNIT_LABEL = {
+  km: 'Distance in km',
+  servings: 'Number of meals / servings',
+  INR: 'Amount spent (₹)',
+  kWh: 'Electricity used (kWh)',
+};
+const UNIT_SYMBOL = { INR: '₹', servings: 'meals' };
 
 const CO2_LEVELS = [
   { max: 0,    label: 'Zero emissions',  color: '#34d399', icon: '🌟' },
@@ -45,86 +27,147 @@ const CO2_LEVELS = [
   { max: 30,   label: 'Medium impact',   color: '#f59e0b', icon: '⚠️' },
   { max: 9999, label: 'High impact',     color: '#ef4444', icon: '🔴' },
 ];
-
 const getCO2Level = (kg) => CO2_LEVELS.find(l => kg <= l.max) || CO2_LEVELS[CO2_LEVELS.length - 1];
 
+const formatFactor = (opt) => {
+  if (opt.factor === 0) return null;
+  if (opt.unit === 'INR') return `${(opt.factor * 1000).toFixed(1)} kg per ₹1,000`;
+  return `${+opt.factor.toFixed(4)} kg/${opt.unit === 'servings' ? 'meal' : opt.unit}`;
+};
+
+const groupByCategory = (activities) => {
+  const grouped = {};
+  TAB_ORDER.forEach(cat => {
+    const options = activities.filter(a => a.category === cat);
+    if (options.length) grouped[cat] = { ...TAB_META[cat], options };
+  });
+  return grouped;
+};
+
 export default function LogActivityModal({ onClose, onSaved }) {
-  const [activeTab, setActiveTab] = useState('transport');
-  const [selected, setSelected] = useState(ACTIVITIES.transport.options[0]);
+  const [catalog, setCatalog] = useState(null);
+  const [catalogError, setCatalogError] = useState(false);
+  const [activeTab, setActiveTab] = useState(null);
+  const [selected, setSelected] = useState(null);
   const [quantity, setQuantity] = useState('');
   const [loading, setLoading] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [success, setSuccess] = useState(null);
 
-  const { addEmission } = useEmissions();
-  const tab = ACTIVITIES[activeTab];
+  const { addEmission, fetchCatalog } = useEmissions();
+
+  const loadCatalog = async () => {
+    setCatalogError(false);
+    const data = await fetchCatalog();
+    if (!data?.activities?.length) { setCatalogError(true); return; }
+    const grouped = groupByCategory(data.activities);
+    const first = Object.keys(grouped)[0];
+    setCatalog({ ...data, grouped });
+    setActiveTab(first);
+    setSelected(grouped[first].options[0]);
+  };
+  useEffect(() => { loadCatalog(); /* eslint-disable-next-line */ }, []);
+
+  const points = catalog?.meta?.points || { perEntry: 2, lowCarbon: 5, lowCarbonThresholdKg: 2 };
+  const tab = catalog?.grouped?.[activeTab];
 
   const estimatedCo2 = useMemo(() => {
     const q = parseFloat(quantity);
-    if (!q || q <= 0) return 0;
-    return parseFloat((q * (selected?.factor || 0)).toFixed(2));
+    if (!q || q <= 0 || !selected) return 0;
+    return parseFloat((q * selected.factor).toFixed(2));
   }, [quantity, selected]);
 
   const level = getCO2Level(estimatedCo2);
-  const equivalents = useMemo(() => co2Equivalents(estimatedCo2), [estimatedCo2]);
-  const isLowCarbon = estimatedCo2 <= 2 && parseFloat(quantity) > 0;
+  const equivalents = useMemo(() => co2Equivalents(estimatedCo2, catalog?.activities), [estimatedCo2, catalog]);
+  const qtyNum = parseFloat(quantity);
+  const isLowCarbon = qtyNum > 0 && estimatedCo2 <= points.lowCarbonThresholdKg;
 
   const handleTabChange = (tabId) => {
     setActiveTab(tabId);
-    setSelected(ACTIVITIES[tabId].options[0]);
+    setSelected(catalog.grouped[tabId].options[0]);
     setQuantity('');
+    setSaveError('');
   };
-
-  const handleSelect = (opt) => {
-    setSelected(opt);
-    setQuantity('');
-  };
+  const handleSelect = (opt) => { setSelected(opt); setQuantity(''); setSaveError(''); };
 
   const handleSubmit = async () => {
-    if (!quantity || parseFloat(quantity) <= 0) return;
+    if (!(qtyNum > 0) || !selected) return;
     setLoading(true);
+    setSaveError('');
     const result = await addEmission({
       category: activeTab,
       subCategory: selected.value,
-      quantity: parseFloat(quantity),
+      quantity: qtyNum,
       unit: selected.unit,
     });
     setLoading(false);
     if (result.ok) {
       if (onSaved) await onSaved();
-
-      const pointsEarned = result.data?.pointsEarned ?? 2;
-      const bonusReason = result.data?.bonusReason ?? null;
-      setSuccess({ co2: estimatedCo2, isLowCarbon: bonusReason === 'low_carbon_bonus', pointsEarned });
+      const d = result.data || {};
+      setSuccess({
+        co2: d.entry?.co2eKg ?? estimatedCo2,           // value the SERVER saved, not the preview
+        isLowCarbon: d.bonusReason === 'low_carbon_bonus',
+        pointsEarned: d.pointsEarned ?? 0,
+        dailyCapReached: !!d.dailyCapReached,
+      });
       setTimeout(() => onClose(), 2000);
     } else {
-      alert(result.error || 'Failed to save. Please try again.');
+      setSaveError(result.error || 'Failed to save. Please try again.');
     }
   };
 
-  if (success) {
-    return (
-      <div className="fixed inset-0 bg-black/70 backdrop-blur-md z-50 flex items-center justify-center p-4">
-        <div className="w-full max-w-sm bg-forest-900 border border-white/10 rounded-2xl shadow-2xl p-8 flex flex-col items-center gap-4 text-center">
-          <div className="w-16 h-16 rounded-full bg-forest-500/20 flex items-center justify-center">
-            <CheckCircle size={32} className="text-forest-400" />
-          </div>
-          <div>
-            <p className="text-xl font-bold text-white">Activity saved!</p>
-            <p className="text-forest-300 text-sm mt-1">{success.co2} kg CO₂e logged</p>
-          </div>
-          {success.isLowCarbon && (
-            <div className="bg-forest-500/15 border border-forest-400/30 rounded-xl px-4 py-3 w-full">
-              <p className="text-forest-300 text-sm font-medium flex items-center justify-center gap-2">
-                <Leaf size={14} /> Low-carbon bonus: <span className="text-white font-bold">+5 pts extra!</span>
-              </p>
-            </div>
-          )}
-          <div className="flex items-center gap-2 text-xs text-forest-500">
-            <Zap size={12} className="text-amber-400" />
-            <span>+{success.pointsEarned} points earned</span>
-          </div>
-        </div>
+  const shell = (children) => (
+    <div className="fixed inset-0 bg-black/70 backdrop-blur-md z-50 flex items-center justify-center p-4">
+      <div className="w-full max-w-sm bg-forest-900 border border-white/10 rounded-2xl shadow-2xl p-8 flex flex-col items-center gap-4 text-center">
+        {children}
       </div>
+    </div>
+  );
+
+  if (catalogError) {
+    return shell(
+      <>
+        <p className="text-white font-semibold">Couldn't load activities</p>
+        <p className="text-forest-400 text-sm">Check your connection and try again.</p>
+        <div className="flex gap-3 w-full">
+          <button onClick={onClose} className="btn-secondary flex-1 py-2.5 text-sm">Close</button>
+          <button onClick={loadCatalog} className="btn-primary flex-1 py-2.5 text-sm">Retry</button>
+        </div>
+      </>
+    );
+  }
+  if (!catalog) {
+    return shell(<div className="w-8 h-8 border-2 border-white/30 border-t-white rounded-full animate-spin" />);
+  }
+
+  if (success) {
+    return shell(
+      <>
+        <div className="w-16 h-16 rounded-full bg-forest-500/20 flex items-center justify-center">
+          <CheckCircle size={32} className="text-forest-400" />
+        </div>
+        <div>
+          <p className="text-xl font-bold text-white">Activity saved!</p>
+          <p className="text-forest-300 text-sm mt-1">{success.co2} kg CO₂e logged</p>
+        </div>
+        {success.isLowCarbon && (
+          <div className="bg-forest-500/15 border border-forest-400/30 rounded-xl px-4 py-3 w-full">
+            <p className="text-forest-300 text-sm font-medium flex items-center justify-center gap-2">
+              <Leaf size={14} /> Low-carbon bonus: <span className="text-white font-bold">+{points.lowCarbon} pts extra!</span>
+            </p>
+          </div>
+        )}
+        <div className="flex items-center gap-2 text-xs text-forest-500">
+          <Zap size={12} className="text-amber-400" />
+          <span>
+            {success.pointsEarned > 0
+              ? `+${success.pointsEarned} points earned`
+              : success.dailyCapReached
+                ? `Daily points limit reached (${points.dailyCap} scoring entries per day)`
+                : 'Logged. Points are only awarded for today and yesterday.'}
+          </span>
+        </div>
+      </>
     );
   }
 
@@ -136,7 +179,7 @@ export default function LogActivityModal({ onClose, onSaved }) {
           <div>
             <h2 className="font-bold text-lg text-white">Log an Activity</h2>
             <p className="text-xs text-forest-400 mt-0.5">
-              +2 pts per entry · +5 bonus for low-carbon activities
+              +{points.perEntry} pts per entry · +{points.lowCarbon} bonus for activities ≤ {points.lowCarbonThresholdKg} kg CO₂e
             </p>
           </div>
           <button onClick={onClose}
@@ -146,7 +189,7 @@ export default function LogActivityModal({ onClose, onSaved }) {
         </div>
 
         <div className="flex border-b border-white/10 shrink-0">
-          {Object.entries(ACTIVITIES).map(([id, t]) => (
+          {Object.entries(catalog.grouped).map(([id, t]) => (
             <button key={id} onClick={() => handleTabChange(id)}
               className={clsx(
                 'flex-1 flex flex-col items-center gap-1 py-3 text-xs font-semibold transition-all',
@@ -181,36 +224,37 @@ export default function LogActivityModal({ onClose, onSaved }) {
                 {opt.factor === 0 ? (
                   <span className="text-xs text-forest-400 font-bold">Zero CO₂</span>
                 ) : (
-                  <span className="text-xs text-forest-500">{opt.factor} kg/unit</span>
+                  <span className="text-xs text-forest-500">{formatFactor(opt)}</span>
                 )}
               </button>
             ))}
           </div>
 
           <div>
-            <label className="label">
-              {activeTab === 'transport' ? 'Distance in km' :
-               activeTab === 'food' ? 'Number of meals / servings' :
-               'Amount spent (USD)'}
-            </label>
+            <label className="label">{UNIT_LABEL[selected?.unit] || 'Amount'}</label>
             <div className="relative">
               <input
                 type="number"
+                inputMode="decimal"
                 min="0"
-                step="0.1"
+                max={selected?.maxQuantity}
+                step="any"
                 value={quantity}
-                onChange={e => setQuantity(e.target.value)}
+                onChange={e => { setQuantity(e.target.value); setSaveError(''); }}
                 placeholder={selected?.hint || 'Enter amount'}
-                className="input pr-14"
+                className="input pr-16"
                 style={{ color: 'white', WebkitTextFillColor: 'white' }}
               />
               <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs text-forest-400 font-semibold pointer-events-none">
-                {selected?.unit}
+                {UNIT_SYMBOL[selected?.unit] || selected?.unit}
               </span>
             </div>
+            {selected?.source && (
+              <p className="text-[10px] text-forest-600 mt-1.5">Factor source: {selected.source}</p>
+            )}
           </div>
 
-          {parseFloat(quantity) > 0 && (
+          {qtyNum > 0 && (
             <div className="rounded-xl border overflow-hidden transition-all"
               style={{ borderColor: level.color + '40', backgroundColor: level.color + '10' }}>
               <div className="flex items-center justify-between p-3 pb-2">
@@ -224,7 +268,7 @@ export default function LogActivityModal({ onClose, onSaved }) {
                 {isLowCarbon && (
                   <div className="flex items-center gap-1 bg-forest-500/20 px-2 py-1 rounded-full">
                     <Leaf size={10} className="text-forest-400" />
-                    <span className="text-xs text-forest-300 font-bold">+5 bonus pts!</span>
+                    <span className="text-xs text-forest-300 font-bold">+{points.lowCarbon} bonus pts!</span>
                   </div>
                 )}
               </div>
@@ -239,15 +283,18 @@ export default function LogActivityModal({ onClose, onSaved }) {
             </div>
           )}
 
+          {saveError && (
+            <p role="alert" className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-xl px-3 py-2">
+              {saveError}
+            </p>
+          )}
         </div>
 
         <div className="p-5 pt-3 border-t border-white/5 shrink-0 flex gap-3">
-          <button onClick={onClose} className="btn-secondary flex-1 py-3 text-sm">
-            Cancel
-          </button>
+          <button onClick={onClose} className="btn-secondary flex-1 py-3 text-sm">Cancel</button>
           <button
             onClick={handleSubmit}
-            disabled={loading || !quantity || parseFloat(quantity) <= 0}
+            disabled={loading || !(qtyNum > 0)}
             className="btn-primary flex-1 py-3 text-sm disabled:opacity-40 disabled:cursor-not-allowed">
             {loading ? (
               <span className="flex items-center justify-center gap-2">
@@ -257,9 +304,7 @@ export default function LogActivityModal({ onClose, onSaved }) {
             ) : (
               <span className="flex items-center justify-center gap-2">
                 Save Activity
-                {estimatedCo2 > 0 && (
-                  <span className="text-xs opacity-70">({estimatedCo2} kg)</span>
-                )}
+                {estimatedCo2 > 0 && <span className="text-xs opacity-70">({estimatedCo2} kg)</span>}
               </span>
             )}
           </button>

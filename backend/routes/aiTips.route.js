@@ -1,12 +1,11 @@
+'use strict';
 const express = require('express');
-const rateLimit = require('express-rate-limit');
-const { authenticate } = require('../middleware/auth');
 
 const router = express.Router();
 
-
 const getKeys = () =>
   [process.env.GROQ_API_KEY, process.env.GROQ_API_KEY_2, process.env.GROQ_API_KEY_3].filter(Boolean);
+const MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
 
 const callGroq = async (payload) => {
   const keys = getKeys();
@@ -18,6 +17,7 @@ const callGroq = async (payload) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
         body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(20000),
       });
       if (r.ok) return await r.json();
       lastStatus = r.status;
@@ -30,13 +30,7 @@ const callGroq = async (payload) => {
   throw err;
 };
 
-const limiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  max: 20,
-  keyGenerator: (req) => String(req.user?.id || req.ip),
-});
-
-router.post('/tips', authenticate, limiter, async (req, res) => {
+router.post('/tips', async (req, res) => {
   const { totalKg = 0, topSources = [], streakDays = 0, city, state, country = 'India' } = req.body || {};
 
   const location = city ? `${city}${state ? ', ' + state : ''}` : country;
@@ -52,7 +46,7 @@ Reply ONLY with JSON: {"tips":[{"icon":"emoji","title":"...","desc":"..."}]}`;
 
   try {
     const data = await callGroq({
-      model: 'openai/gpt-oss-120b',
+      model: MODEL,
       messages: [
         { role: 'system', content: 'You are a carbon footprint coach. Reply ONLY with valid JSON.' },
         { role: 'user', content: prompt },
@@ -62,32 +56,28 @@ Reply ONLY with JSON: {"tips":[{"icon":"emoji","title":"...","desc":"..."}]}`;
       reasoning_effort: 'low',
       response_format: { type: 'json_object' },
     });
-    const content = data?.choices?.[0]?.message?.content || '';
-    res.json(JSON.parse(content));
+    res.json(JSON.parse(data?.choices?.[0]?.message?.content || ''));
   } catch (err) {
-    res.status(502).json({ error: err.message || 'TIPS_UNAVAILABLE' });
+    res.status(502).json({ error: err.message?.startsWith('GROQ_') || err.message === 'NO_GROQ_KEYS' ? err.message : 'TIPS_UNAVAILABLE' });
   }
 });
 
-router.post('/chat', authenticate, limiter, async (req, res) => {
+router.post('/chat', async (req, res) => {
+
   const { system = '', messages = [] } = req.body || {};
-  const clean = (Array.isArray(messages) ? messages : [])
-    .slice(-8)
-    .filter((m) => ['user', 'assistant'].includes(m?.role) && typeof m.content === 'string')
-    .map((m) => ({ role: m.role, content: m.content.slice(0, 1000) }));
-  if (!clean.length) return res.status(400).json({ error: 'NO_MESSAGES' });
+  if (!messages.length || !system) return res.status(400).json({ error: 'NO_MESSAGES' });
 
   try {
     const data = await callGroq({
-      model: 'openai/gpt-oss-120b',
-      messages: [{ role: 'system', content: String(system).slice(0, 4000) }, ...clean],
+      model: MODEL,
+      messages: [{ role: 'system', content: String(system).slice(0, 6000) }, ...messages],
       max_tokens: 1500,
       reasoning_effort: 'low',
       temperature: 0.6,
     });
     res.json({ reply: data?.choices?.[0]?.message?.content || '' });
   } catch (err) {
-    res.status(502).json({ error: err.message || 'CHAT_UNAVAILABLE' });
+    res.status(502).json({ error: err.message?.startsWith('GROQ_') || err.message === 'NO_GROQ_KEYS' ? err.message : 'CHAT_UNAVAILABLE' });
   }
 });
 

@@ -10,6 +10,7 @@ const F = require('../utils/emissionFactors');
 const G = require('../utils/gamification');
 const D = require('../utils/dates');
 const logger = require('../utils/logger');
+const { adjustPoints } = require('../utils/points');
 const { createAuditLog } = require('../utils/audit');
 
 const router = express.Router();
@@ -40,7 +41,6 @@ router.get('/catalog', (req, res) => {
   });
 });
 
-// --------------------------------------------------------------------- list
 router.get('/', [
   query('startDate').optional().isDate(),
   query('endDate').optional().isDate(),
@@ -69,22 +69,20 @@ router.get('/', [
   } catch (err) { next(err); }
 });
 
-// ------------------------------------------------------------------- create
 router.post('/', [
   body('category').isIn(CATEGORIES).withMessage('Invalid category'),
   body('subCategory').optional().isString().trim().isLength({ min: 1, max: 100 }),
   body('activitySlug').optional().isString().trim().isLength({ min: 1, max: 100 }),
   body('activityId').optional().isUUID(),
-  // quantity must be > 0: zero-quantity entries used to earn the +5 low-carbon bonus for free
+  
   body('quantity').isFloat({ gt: 0, max: 10000000 }).withMessage('Quantity must be greater than 0').toFloat(),
   body('unit').optional().isString().trim().isLength({ max: 20 }),
   body('date').optional().matches(/^\d{4}-\d{2}-\d{2}$/).isISO8601({ strict: true }).withMessage('Date must be YYYY-MM-DD'),
   body('notes').optional({ nullable: true }).isString().isLength({ max: 500 }),
-  body('scope').optional({ nullable: true }).isIn(['scope1', 'scope2', 'scope3']),
   validate,
 ], async (req, res, next) => {
   try {
-    const { activitySlug, activityId, category, subCategory, quantity, unit, date, notes, scope } = req.body;
+    const { activitySlug, activityId, category, subCategory, quantity, unit, date, notes } = req.body;
     if (!subCategory && !activitySlug && !activityId) throw new AppError('Choose an activity', 400);
 
     const country = req.user.country || 'IND';
@@ -101,7 +99,6 @@ router.post('/', [
     try {
       calc = await calculator.calculate({ activitySlug, subCategory, quantity, unit, country, activityModel });
     } catch (err) {
-      // No more silent 0.5 kg/unit fallback: an unknown activity is a client error.
       logger.warn(`Emission calc failed for "${subCategory || activitySlug}": ${err.message}`);
       throw new AppError(err.message, 400);
     }
@@ -139,7 +136,6 @@ router.post('/', [
         activityId: activityModel?.id || null,
         category,
         subCategory: subCategory || activitySlug || null,
-        scope: scope || null,
         quantity,
         unit: calc.unit || unit || 'unit',
         emissionFactor: calc.emissionFactor,
@@ -150,12 +146,7 @@ router.post('/', [
         notes: notes || null,
       }, { transaction: t });
 
-      if (pointsEarned > 0) {
-        await req.user.update(
-          { points: sequelize.literal(`COALESCE("points", 0) + ${Number(pointsEarned)}`) },
-          { transaction: t }
-        );
-      }
+      await adjustPoints(req.user, pointsEarned, { transaction: t });
       return { entry, pointsEarned, bonusReason, dailyCapReached };
     });
 
@@ -165,8 +156,6 @@ router.post('/', [
     res.status(201).json(result);
   } catch (err) { next(err); }
 });
-
-// quiz
 router.post('/estimate', [
   body('householdSize').optional().isInt({ min: 1, max: 20 }).toInt(),
   body('homeSqm').optional().isFloat({ min: 10, max: 1000 }).toFloat(),
@@ -189,7 +178,6 @@ router.post('/estimate', [
   } catch (err) { next(err); }
 });
 
-//  delete
 router.delete('/:id', [param('id').isUUID().withMessage('Invalid entry id'), validate], async (req, res, next) => {
   try {
     await sequelize.transaction(async (t) => {
@@ -197,20 +185,17 @@ router.delete('/:id', [param('id').isUUID().withMessage('Invalid entry id'), val
       if (!entry) throw new AppError('Entry not found', 404);
       const awarded = Number(entry.pointsAwarded) || 0;
       await entry.destroy({ transaction: t });
-      if (awarded > 0) {
-        // Deleting an entry takes its points back (log -> delete -> relog farming).
-        await req.user.update(
-          { points: sequelize.literal(`GREATEST(COALESCE("points", 0) - ${awarded}, 0)`) },
-          { transaction: t }
-        );
-      }
+      
+      await adjustPoints(req.user, -awarded, {
+        transaction: t,
+        applyToWeek: String(entry.date) >= D.weekStart(D.todayYmd()),
+      });
     });
     await createAuditLog(req.user.id, 'emission_deleted', 'EmissionEntry', req.params.id, {}, req);
     res.json({ message: 'Entry deleted' });
   } catch (err) { next(err); }
 });
 
-// monthly summary
 router.get('/monthly-summary', async (req, res, next) => {
   try {
     const userId = req.user.id;

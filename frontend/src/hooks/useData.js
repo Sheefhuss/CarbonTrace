@@ -2,11 +2,15 @@ import { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import useAuthStore from '../context/authStore';
 
-axios.interceptors.request.use((config) => {
-  const token = useAuthStore.getState().token;
-  if (token) config.headers.Authorization = `Bearer ${token}`;
-  return config;
-});
+import { localDateKey } from '../utils/helpers';
+
+const errorMessage = (err, fallback) =>
+  err.response?.data?.error ||
+  err.response?.data?.message ||
+  err.response?.data?.errors?.[0]?.msg ||
+  fallback;
+
+let catalogCache = null;
 
 export const useEmissions = () => {
   const [emissions, setEmissions] = useState([]);
@@ -19,7 +23,7 @@ export const useEmissions = () => {
       return;
     }
     try {
-      const res = await axios.get('/api/emissions?limit=200');
+      const res = await axios.get('/api/emissions?limit=500');
       setEmissions(res.data?.data || []);
     } catch (err) {
       console.error('Failed to fetch emissions', err);
@@ -33,18 +37,27 @@ export const useEmissions = () => {
       const res = await axios.post('/api/emissions', activityData);
       return { ok: true, data: res.data };
     } catch (err) {
-      const message =
-        err.response?.data?.error ||
-        err.response?.data?.errors?.[0]?.msg ||
-        'Failed to save activity';
-      return { ok: false, error: message };
+      return { ok: false, error: errorMessage(err, 'Failed to save activity') };
+    }
+  };
+
+  // Activity list + factors come from the backend (single source of truth).
+  const fetchCatalog = async () => {
+    if (catalogCache) return catalogCache;
+    try {
+      const res = await axios.get('/api/emissions/catalog');
+      catalogCache = res.data;
+      return catalogCache;
+    } catch (err) {
+      console.error('Failed to fetch catalog', err);
+      return null;
     }
   };
 
   const runQuiz = async (answers) => {
     try {
       const payload = Object.fromEntries(
-        Object.entries(answers).map(([k, v]) => [k, isNaN(v) ? v : Number(v)])
+        Object.entries(answers).map(([k, v]) => [k, typeof v === 'string' && v.trim() !== '' && !isNaN(v) ? Number(v) : v])
       );
       const res = await axios.post('/api/emissions/estimate', payload);
       return res.data;
@@ -58,48 +71,7 @@ export const useEmissions = () => {
     fetchEmissions();
   }, [fetchEmissions]);
 
-  return { emissions, loading, addEmission, runQuiz, refetch: fetchEmissions };
-};
-
-export const useScopeReports = () => {
-  const [reports, setReports] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const { user } = useAuthStore();
-
-  const fetchReports = useCallback(async () => {
-    if (user?.role !== 'business_admin') {
-      setLoading(false);
-      return;
-    }
-    try {
-      const res = await axios.get('/api/scopes/reports');
-      setReports(Array.isArray(res.data) ? res.data : []);
-    } catch (err) {
-      console.error('Failed to fetch reports', err);
-    } finally {
-      setLoading(false);
-    }
-  }, [user?.id, user?.role]);
-
-  const createReport = async (data) => {
-    try {
-      await axios.post('/api/scopes/reports', data);
-      await fetchReports();
-      return { ok: true };
-    } catch (err) {
-      const message =
-        err.response?.data?.error ||
-        err.response?.data?.errors?.[0]?.msg ||
-        'Failed to create report';
-      return { ok: false, error: message };
-    }
-  };
-
-  useEffect(() => {
-    fetchReports();
-  }, [fetchReports]);
-
-  return { reports, loading, createReport };
+  return { emissions, loading, addEmission, runQuiz, fetchCatalog, refetch: fetchEmissions };
 };
 
 const FALLBACK_TIPS = [
@@ -163,7 +135,6 @@ const recentlyFailed = (key) => {
   }
 };
 
-// Counts real network requests so the paper can report a measured number.
 const countRequest = () => {
   try {
     const n = Number(sessionStorage.getItem('ai_tips_requests') || 0) + 1;
@@ -177,13 +148,11 @@ export const useAITips = (emissions, user, userLocation = null) => {
   const [error, setError] = useState(null);
 
   const hasData = Array.isArray(emissions) && emissions.length > 0;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDateKey();
   const cacheKey = `ai_tips_${user?.id || 'guest'}_${today}`;
 
   const generateTips = useCallback(async () => {
     if (!hasData) return;
-
-    // 1) cache hit: no network
     const cached = readCache(cacheKey);
     if (cached) {
       setTips(cached);
@@ -191,7 +160,6 @@ export const useAITips = (emissions, user, userLocation = null) => {
       return;
     }
 
-    // 2) a recent failure: show fallback, don't retry on every load
     if (recentlyFailed(cacheKey)) {
       setTips(FALLBACK_TIPS);
       setError('TIPS_FALLBACK');
@@ -202,9 +170,9 @@ export const useAITips = (emissions, user, userLocation = null) => {
     setError(null);
 
     try {
-      // 3) one request per key at a time
+      
       if (!inflight.has(cacheKey)) {
-        const n = new Date();   // local date: toISOString() shifts to the previous day in IST
+        const n = new Date();   
         const startOfMonth = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-01`;
 
         const totals = {};

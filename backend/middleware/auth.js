@@ -27,13 +27,14 @@ const durationMs = (v = '7d') => {
 const cookieOptions = () => {
   const sameSite = (process.env.COOKIE_SAMESITE || 'lax').toLowerCase();
   return {
-    httpOnly: true,
+    httpOnly: true, 
     secure: process.env.NODE_ENV === 'production' || sameSite === 'none',
     sameSite,
     maxAge: durationMs(process.env.JWT_EXPIRES_IN),
     path: '/',
   };
 };
+const issueAuthCookie = (res, token) => res.cookie(COOKIE_NAME, token, cookieOptions());
 const clearAuthCookie = (res) => res.clearCookie(COOKIE_NAME, { ...cookieOptions(), maxAge: undefined });
 
 const authenticate = async (req, res, next) => {
@@ -45,6 +46,7 @@ const authenticate = async (req, res, next) => {
       if (h && h.startsWith('Bearer ')) { token = h.split(' ')[1]; via = 'bearer'; } 
     }
     if (!token) return fail(res, 401, 'Authentication required. Please log in.');
+
     if (via === 'cookie' && !SAFE_METHODS.has(req.method)) {
       const origin = req.headers.origin;
       if (origin && process.env.FRONTEND_URL && origin !== process.env.FRONTEND_URL) return fail(res, 403, 'Origin not allowed.');
@@ -52,6 +54,7 @@ const authenticate = async (req, res, next) => {
     }
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
+    if (decoded.purpose) return fail(res, 401, 'Invalid token type.'); // e.g. 5-minute socket tokens are not API credentials
     const user = await User.findByPk(decoded.id);
     if (!user) return fail(res, 401, 'User not found.');
 

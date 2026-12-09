@@ -1,27 +1,30 @@
-
 import { create } from 'zustand';
 import axios from 'axios';
 
-const useAuthStore = create((set, get) => ({
+axios.defaults.withCredentials = true;
+axios.defaults.headers.common['X-Requested-With'] = 'XMLHttpRequest';
+
+const errorMessage = (err, fallback) =>
+  err.response?.data?.error ||
+  err.response?.data?.message ||
+  err.response?.data?.errors?.[0]?.msg ||
+  fallback;
+
+const session = (user) => ({ user, token: user ? 'session' : null });
+
+const useAuthStore = create((set) => ({
   user: null,
-  token: localStorage.getItem('token') || null,
+  token: null,
   isLoading: false,
-  isInitializing: true, 
+  isInitializing: true,
 
   initialize: async () => {
-    const token = localStorage.getItem('token');
-    if (!token) {
-      set({ isInitializing: false });
-      return;
-    }
+    try { localStorage.removeItem('token'); } catch { /* purge tokens stored by older versions */ }
     try {
-      const res = await axios.get('/api/auth/me', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      set({ user: res.data.user, token, isInitializing: false });
+      const res = await axios.get('/api/auth/me');
+      set({ ...session(res.data.user), isInitializing: false });
     } catch {
-      localStorage.removeItem('token');
-      set({ user: null, token: null, isInitializing: false });
+      set({ ...session(null), isInitializing: false });
     }
   },
 
@@ -29,17 +32,11 @@ const useAuthStore = create((set, get) => ({
     set({ isLoading: true });
     try {
       const res = await axios.post('/api/auth/login', { identifier, password });
-      localStorage.setItem('token', res.data.token);
-      set({ user: res.data.user, token: res.data.token, isLoading: false });
+      set({ ...session(res.data.user), isLoading: false });
       return { ok: true };
     } catch (err) {
       set({ isLoading: false });
-      const message =
-        err.response?.data?.error ||
-        err.response?.data?.message ||
-        err.response?.data?.errors?.[0]?.msg ||
-        'Invalid credentials';
-      return { ok: false, error: message };
+      return { ok: false, error: errorMessage(err, 'Invalid credentials') };
     }
   },
 
@@ -47,35 +44,24 @@ const useAuthStore = create((set, get) => ({
     set({ isLoading: true });
     try {
       const res = await axios.post('/api/auth/register', data);
-      localStorage.setItem('token', res.data.token);
-      set({ user: res.data.user, token: res.data.token, isLoading: false });
+      set({ ...session(res.data.user), isLoading: false });
       return { ok: true };
     } catch (err) {
       set({ isLoading: false });
-      const message =
-        err.response?.data?.error ||
-        err.response?.data?.message ||
-        err.response?.data?.errors?.[0]?.msg ||
-        'Registration failed';
-      return { ok: false, error: message };
+      return { ok: false, error: errorMessage(err, 'Registration failed') };
     }
   },
 
   updateUser: (patch) => {
-    set(state => ({ user: state.user ? { ...state.user, ...patch } : state.user }));
+    set((state) => ({ user: state.user ? { ...state.user, ...patch } : state.user }));
   },
 
+  getSocketToken: async () => (await axios.get('/api/auth/socket-token')).data.token,
+
   logout: async () => {
-    try {
-      const token = get().token;
-      if (token) {
-        await axios.post('/api/auth/logout', {}, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-      }
-    } catch {}
-    localStorage.removeItem('token');
-    set({ user: null, token: null });
+    try { await axios.post('/api/auth/logout', {}); } catch { /* clear local state regardless */ }
+    try { localStorage.removeItem('token'); } catch { /* ignore */ }
+    set(session(null));
   },
 }));
 

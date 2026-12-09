@@ -1,13 +1,19 @@
 import { io } from 'socket.io-client';
+import useAuthStore from './context/authStore';
 
-const URL = import.meta.env.VITE_API_URL 
-  ? import.meta.env.VITE_API_URL.replace('/api', '') 
-  : 'http://localhost:5000';
+const legacyApi = import.meta.env.VITE_API_URL;
+const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || (legacyApi ? legacyApi.replace(/\/api\/?$/, '') : undefined);
 
-const socket = io(URL, {
+const socket = io(SOCKET_URL, {
   autoConnect: false,
   withCredentials: true,
-  transports: ['websocket', 'polling']
+  auth: async (cb) => {
+    try {
+      cb({ token: await useAuthStore.getState().getSocketToken() });
+    } catch {
+      cb({});
+    }
+  },
 });
 
 export default socket;

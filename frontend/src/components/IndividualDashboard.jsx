@@ -3,7 +3,7 @@ import { Plus, Trophy, Users, MessageCircle, Send, X, Leaf, CheckCircle, Lightbu
 import { AvatarDisplay, AvatarPickerModal } from './AvatarComponents';
 import useAuthStore from '../context/authStore';
 import { useAITips } from '../hooks/useData';
-import { formatCO2, fmtDate, COUNTRY_AVERAGES, getDailyFact, computeBadges, CHALLENGES, getCurrentWeekKey, detectUserLocation } from '../utils/helpers';
+import { formatCO2, fmtDate, COUNTRY_AVERAGES, computeBadges, CHALLENGES, getCurrentWeekKey } from '../utils/helpers';
 import axios from 'axios';
 import clsx from 'clsx';
 import socket from '../socket';
@@ -206,9 +206,10 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
   const [friendMsg, setFriendMsg] = useState('');
   const [chatFriend, setChatFriend] = useState(null);
   const [leaderboard, setLeaderboard] = useState([]);
+  const [bench, setBench] = useState(null); // authoritative benchmarks from the API
   const [showAvatarModal, setShowAvatarModal] = useState(false);
   const { tips, loading: tipsLoading, error: tipsError } = useAITips(emissions, user);
-  const badges = computeBadges(user, emissions);
+  const badges = computeBadges(user, emissions, bench || undefined);
   const weekKey = getCurrentWeekKey();
 
   useEffect(() => {
@@ -225,6 +226,7 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
     axios.get('/api/users/friends').then(r => setFriends(r.data));
     axios.get('/api/users/messages/unread-counts').then(r => setUnread(r.data));
     axios.get('/api/dashboard/leaderboard').then(r => setLeaderboard(r.data.leaderboard || []));
+    axios.get('/api/emissions/catalog').then(r => setBench(r.data.benchmarks || null)).catch(() => {});
   }, [user?.id]);
 
   const addFriend = async (e) => {
@@ -273,7 +275,16 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
   const donutTotalKg = donutSegments.reduce((s, d) => s + d.kg, 0);
 
   const monthlyKg = monthEmissions.reduce((s, e) => s + (parseFloat(e.co2eKg) || 0), 0);
-  const countryAvg = COUNTRY_AVERAGES[user?.country || 'WORLD']?.kgPerMonth || 400;
+  // Benchmarks come from the API (/api/emissions/catalog); the static table is only a fallback.
+  // The old fallback `|| 400` was a CO2-only world figure that does not match the app's CO2e totals.
+  const countryAvg = bench?.countryKgPerMonth
+    ?? COUNTRY_AVERAGES[user?.country]?.kgPerMonth
+    ?? COUNTRY_AVERAGES.WORLD.kgPerMonth;
+  const targetMonthly = bench?.targetKgPerMonth ?? 208;
+  // Compare a PROJECTED full month, not the month so far: on the 3rd of any month everyone was "below average".
+  const dayOfMonth = _n.getDate();
+  const daysInMonth = new Date(_n.getFullYear(), _n.getMonth() + 1, 0).getDate();
+  const projectedMonthKg = monthlyKg > 0 ? (monthlyKg / dayOfMonth) * daysInMonth : 0;
 
   const displayTips = tips && tips.length > 0 ? tips : FALLBACK_TIPS_STATIC;
 
@@ -308,15 +319,16 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
               <p className="text-4xl font-black text-white tracking-tighter">{formatCO2(monthlyKg)}</p>
             </div>
             <div className="text-right">
-              <p className={clsx('text-sm font-black uppercase tracking-widest', monthlyKg < countryAvg ? 'text-forest-400' : 'text-amber-400')}>
-                {monthlyKg < countryAvg ? 'Good Performance' : 'High Usage'}
+              <p className={clsx('text-sm font-black uppercase tracking-widest', projectedMonthKg < countryAvg ? 'text-forest-400' : 'text-amber-400')}>
+                {projectedMonthKg < countryAvg ? 'Good Performance' : 'High Usage'}
               </p>
-              <p className="text-[11px] text-forest-500 font-bold mt-1">{Math.round(Math.abs((monthlyKg - countryAvg)/countryAvg)*100)}% {monthlyKg < countryAvg ? 'below' : 'above'} your country avg</p>
+              <p className="text-[11px] text-forest-500 font-bold mt-1">{Math.round(Math.abs((projectedMonthKg - countryAvg)/countryAvg)*100)}% {projectedMonthKg < countryAvg ? 'below' : 'above'} your country avg (projected)</p>
             </div>
           </div>
           <div className="h-3 bg-black/30 rounded-full overflow-hidden border border-white/5">
-            <div className="h-full bg-forest-500 shadow-[0_0_15px_rgba(64,146,109,0.6)] transition-all duration-1000" style={{ width: `${Math.min((monthlyKg/countryAvg)*100, 100)}%` }}/>
+            <div className="h-full bg-forest-500 shadow-[0_0_15px_rgba(64,146,109,0.6)] transition-all duration-1000" style={{ width: `${Math.min((projectedMonthKg/countryAvg)*100, 100)}%` }}/>
           </div>
+          <p className="text-[10px] text-forest-600 font-bold mt-2">Projected from your daily average · country avg {countryAvg} kg · 1.5 °C-aligned 2030 target {targetMonthly} kg per month</p>
         </div>
       </div>
 
