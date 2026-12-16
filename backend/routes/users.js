@@ -16,7 +16,7 @@ router.get('/friends', async (req, res, next) => {
     const me = await User.findByPk(req.user.id);
     const friends = await User.findAll({
       where: { id: { [Op.in]: me.friends || [] } },
-      attributes: ['id', 'name', 'username', 'avatarIndex', 'points', 'streakDays', 'friendCode']
+      attributes: ['id', 'name', 'username', 'avatarIndex', 'points', 'streakDays']
     });
     res.json(friends);
   } catch (err) { next(err); }

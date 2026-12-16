@@ -116,7 +116,7 @@ router.get('/leaderboard', async (req, res, next) => {
     const daysLastMonth = D.daysInMonth(last.start);
 
     const users = await User.unscoped().findAll({
-      where: { role: 'individual' },
+      where: { role: 'individual', leaderboardOptIn: true },
       attributes: ['id', 'name', 'username', 'avatarIndex', 'country', 'points', 'weeklyPoints',
         'streakDays', 'longestStreak', 'totalOffsetKg', 'earnedBadges', 'lastActiveDate', 'createdAt'],
     });
@@ -156,10 +156,9 @@ router.get('/leaderboard', async (req, res, next) => {
         : Math.round((activityScore + streakScore) * 0.3);
 
       return {
-        id: u.id, name: u.name, username: u.username, avatarIndex: u.avatarIndex ?? 0, country: u.country,
+        id: u.id, name: u.username, username: u.username, avatarIndex: u.avatarIndex ?? 0,
         points: u.points || 0, weeklyPoints: u.weeklyPoints || 0, streakDays: u.streakDays || 0,
-        totalOffsetKg: u.totalOffsetKg || 0, earnedBadges: u.earnedBadges || [],
-        activityCount, monthKg, score, isYou: u.id === req.user.id,
+        score, isYou: u.id === req.user.id,
       };
     });
 

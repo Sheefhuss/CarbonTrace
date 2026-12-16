@@ -12,6 +12,7 @@ const F = require('../utils/emissionFactors');
 const D = require('../utils/dates');
 const { AppError } = require('../middleware/errorHandler');
 const { createAuditLog } = require('../utils/audit');
+const { authLimiter, resetLimiter } = require('../middleware/rateLimit');
 
 const router = express.Router();
 
@@ -67,6 +68,7 @@ const PUBLIC_FIELDS = [
   'baselineFootprint', 'earnedBadges', 'completedChallenges',
   'weeklyGoalKg', 'friendCode', 'friends',
   'emailNotifications', 'weeklyEmailEnabled', 'isVerified',
+  'leaderboardOptIn', 'aiCoachingEnabled',
   'lastActiveDate', 'createdAt',
 ];
 
@@ -189,7 +191,7 @@ const sendResetEmail = async (email, resetToken, userName) => {
   });
 };
 
-router.post('/register', [
+router.post('/register', authLimiter, [
   body('email').isEmail().normalizeEmail(),
   body('password').isLength({ min: 8 }).withMessage('Password must be at least 8 characters'),
   body('name').trim().notEmpty().withMessage('Name is required'),
@@ -283,7 +285,7 @@ router.post('/register', [
     );
 
     const token = generateToken(user.id);
-    await createAuditLog(user.id, 'register', 'User', user.id, { role, username }, req);
+    await createAuditLog(user.id, 'register', 'User', user.id, { role }, req);
 
     authResponse(res, token, user, 201);
   } catch (err) {
@@ -319,7 +321,7 @@ router.get('/verify-email', async (req, res, next) => {
   }
 });
 
-router.post('/resend-verification', [
+router.post('/resend-verification', resetLimiter, [
   body('email').isEmail().normalizeEmail(),
 ], async (req, res, next) => {
   try {
@@ -344,7 +346,7 @@ router.post('/resend-verification', [
   }
 });
 
-router.post('/login', [
+router.post('/login', authLimiter, [
   body('identifier').notEmpty().withMessage('Email or username is required'),
   body('password').notEmpty(),
 ], async (req, res, next) => {
@@ -397,7 +399,7 @@ router.post('/logout', authenticate, async (req, res, next) => {
 });
 
 // Permanent account deletion requiring password confirmation
-router.delete('/account', authenticate, [
+router.delete('/account', authenticate, authLimiter, [
   body('password').notEmpty().withMessage('Password is required to delete account'),
 ], async (req, res, next) => {
   try {
@@ -432,7 +434,7 @@ router.delete('/account', authenticate, [
         }
       }
 
-      await createAuditLog(user.id, 'account_deleted', 'User', user.id, { username: user.username }, req);
+      await createAuditLog(user.id, 'account_deleted', 'User', user.id, {}, req);
       await user.destroy({ force: true, transaction: t });
     });
 
@@ -443,7 +445,7 @@ router.delete('/account', authenticate, [
   }
 });
 
-router.post('/forgot-password', [
+router.post('/forgot-password', resetLimiter, [
   body('email').isEmail().normalizeEmail(),
 ], async (req, res, next) => {
   try {
@@ -464,13 +466,13 @@ router.post('/forgot-password', [
       console.error('Failed to send reset email:', err.message)
     );
 
-    await createAuditLog(user.id, 'password_reset_requested', 'User', user.id, { email: req.body.email }, req);
+    await createAuditLog(user.id, 'password_reset_requested', 'User', user.id, {}, req);
   } catch (err) {
     next(err);
   }
 });
 
-router.post('/reset-password', [
+router.post('/reset-password', authLimiter, [
   body('token').notEmpty(),
   body('password').isLength({ min: 8 }).withMessage('Password must be at least 8 characters'),
 ], async (req, res, next) => {
@@ -507,6 +509,8 @@ router.post('/reset-password', [
 
 router.put('/profile', authenticate, [
   body('avatarIndex').optional().isInt({ min: 0, max: 14 }),
+  body('leaderboardOptIn').optional().isBoolean().toBoolean(),
+  body('aiCoachingEnabled').optional().isBoolean().toBoolean(),
 ], async (req, res, next) => {
   try {
     const errors = validationResult(req);
@@ -517,6 +521,9 @@ router.put('/profile', authenticate, [
 
     if (req.body.avatarIndex !== undefined) {
       user.avatarIndex = req.body.avatarIndex;
+    }
+    for (const k of ['leaderboardOptIn', 'aiCoachingEnabled']) {
+      if (req.body[k] !== undefined) user[k] = req.body[k];
     }
 
     await user.save();

@@ -28,6 +28,10 @@ async function aiGuard(req, res, next) {
   try {
     if (req.method !== 'POST') return next();
 
+    if ((req.path === '/chat' || req.path === '/tips') && req.user?.aiCoachingEnabled === false) {
+      return res.status(403).json({ error: 'AI_DISABLED', message: 'AI coaching is turned off for this account' });
+    }
+
     if (req.path === '/chat') {
       const raw = Array.isArray(req.body?.messages) ? req.body.messages : null;
       if (!raw) return bad(res, 'messages must be an array');
@@ -44,15 +48,12 @@ async function aiGuard(req, res, next) {
     if (req.path === '/tips') {
       const b = req.body || {};
       const num = (v, max) => { const n = Number(v); return Number.isFinite(n) ? Math.min(Math.max(Math.round(n), 0), max) : 0; };
-      const text = (v, len) => String(v || '').replace(/[^\p{L}\p{N} ,.'-]/gu, '').trim().slice(0, len) || null;
       req.body = {
         totalKg: num(b.totalKg, 1e7),
         topSources: (Array.isArray(b.topSources) ? b.topSources : []).slice(0, 3)
           .filter((s) => CATEGORIES.includes(s?.category))
           .map((s) => ({ category: s.category, kg: num(s.kg, 1e7) })),
         streakDays: num(b.streakDays, 3650),
-        city: text(b.city, 60),
-        state: text(b.state, 60),
         country: F.countryName(req.user.country), // "India", not the stored code "IND"
       };
       return next();

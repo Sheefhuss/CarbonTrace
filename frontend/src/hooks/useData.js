@@ -143,7 +143,14 @@ const countRequest = () => {
   } catch {}
 };
 
-export const useAITips = (emissions, user, userLocation = null) => {
+export const clearAiTipsCache = () => {
+  try {
+    Object.keys(localStorage).filter((k) => k.startsWith('ai_tips_')).forEach((k) => localStorage.removeItem(k));
+    Object.keys(sessionStorage).filter((k) => k.startsWith('ai_tips')).forEach((k) => sessionStorage.removeItem(k));
+  } catch {}
+};
+
+export const useAITips = (emissions, user) => {
   const [tips, setTips] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -152,7 +159,14 @@ export const useAITips = (emissions, user, userLocation = null) => {
   const today = localDateKey();
   const cacheKey = `ai_tips_${user?.id || 'guest'}_${today}`;
 
+  const aiEnabled = user?.aiCoachingEnabled !== false;
+
   const generateTips = useCallback(async () => {
+    if (!aiEnabled) {
+      setTips(FALLBACK_TIPS);
+      setError('AI_DISABLED');
+      return;
+    }
     if (!hasData) return;
     const cached = readCache(cacheKey);
     if (cached) {
@@ -191,8 +205,6 @@ export const useAITips = (emissions, user, userLocation = null) => {
             .slice(0, 3)
             .map(([category, kg]) => ({ category, kg: Math.round(kg) })),
           streakDays: user?.streakDays || 0,
-          city: userLocation?.city || null,
-          country: user?.country || 'India',
         };
 
         countRequest();
@@ -219,7 +231,7 @@ export const useAITips = (emissions, user, userLocation = null) => {
     } finally {
       setLoading(false);
     }
-  }, [hasData, cacheKey, user?.country, user?.streakDays, userLocation?.city]);
+  }, [aiEnabled, hasData, cacheKey, user?.streakDays]);
 
   useEffect(() => {
     generateTips();

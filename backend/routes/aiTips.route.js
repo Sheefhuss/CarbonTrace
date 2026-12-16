@@ -1,6 +1,7 @@
 'use strict';
 const express = require('express');
 const logger = require('../utils/logger');
+const { aiLimiter } = require('../middleware/rateLimit');
 
 const router = express.Router();
 
@@ -33,10 +34,10 @@ const callGroq = async (payload) => {
   throw err;
 };
 
-router.post('/tips', async (req, res) => {
-  const { totalKg = 0, topSources = [], streakDays = 0, city, state, country = 'India' } = req.body || {};
+router.post('/tips', aiLimiter, async (req, res) => {
+  const { totalKg = 0, topSources = [], streakDays = 0, country = 'India' } = req.body || {};
 
-  const location = city ? `${city}${state ? ', ' + state : ''}` : country;
+  const location = country;
   const top = topSources.map((s) => `${s.category}: ${s.kg} kg`).join(', ') || 'none yet';
   const prompt = `User data:
 Location: ${location}
@@ -66,7 +67,7 @@ Reply ONLY with JSON: {"tips":[{"icon":"emoji","title":"...","desc":"..."}]}`;
   }
 });
 
-router.post('/chat', async (req, res) => {
+router.post('/chat', aiLimiter, async (req, res) => {
 
   const { system = '', messages = [] } = req.body || {};
   if (!messages.length || !system) return res.status(400).json({ error: 'NO_MESSAGES' });
