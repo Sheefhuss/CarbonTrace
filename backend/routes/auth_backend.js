@@ -68,7 +68,7 @@ const PUBLIC_FIELDS = [
   'baselineFootprint', 'earnedBadges', 'completedChallenges',
   'weeklyGoalKg', 'friendCode', 'friends',
   'emailNotifications', 'weeklyEmailEnabled', 'isVerified',
-  'leaderboardOptIn', 'aiCoachingEnabled',
+  'leaderboardOptIn', 'friendsRankingOptIn', 'aiCoachingEnabled',
   'lastActiveDate', 'createdAt',
 ];
 
@@ -510,6 +510,7 @@ router.post('/reset-password', authLimiter, [
 router.put('/profile', authenticate, [
   body('avatarIndex').optional().isInt({ min: 0, max: 14 }),
   body('leaderboardOptIn').optional().isBoolean().toBoolean(),
+  body('friendsRankingOptIn').optional().isBoolean().toBoolean(),
   body('aiCoachingEnabled').optional().isBoolean().toBoolean(),
 ], async (req, res, next) => {
   try {
@@ -522,7 +523,7 @@ router.put('/profile', authenticate, [
     if (req.body.avatarIndex !== undefined) {
       user.avatarIndex = req.body.avatarIndex;
     }
-    for (const k of ['leaderboardOptIn', 'aiCoachingEnabled']) {
+    for (const k of ['leaderboardOptIn', 'friendsRankingOptIn', 'aiCoachingEnabled']) {
       if (req.body[k] !== undefined) user[k] = req.body[k];
     }
 

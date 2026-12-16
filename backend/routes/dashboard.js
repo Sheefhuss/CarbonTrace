@@ -115,12 +115,10 @@ router.get('/leaderboard', async (req, res, next) => {
     const last = D.monthRange(1, today);
     const daysLastMonth = D.daysInMonth(last.start);
 
-    const friendsScope = req.query.scope === 'friends';
+    // Global and friends visibility are separate settings. You are always included for your own view.
     const users = await User.unscoped().findAll({
-      where: friendsScope
-        ? { role: 'individual', id: { [Op.in]: [req.user.id, ...(req.user.friends || [])] } }
-        : { role: 'individual', leaderboardOptIn: true },
-      attributes: ['id', 'name', 'username', 'avatarIndex', 'country', 'points', 'weeklyPoints',
+      where: { role: 'individual', [Op.or]: [{ leaderboardOptIn: true }, { friendsRankingOptIn: true }, { id: req.user.id }] },
+      attributes: ['id', 'leaderboardOptIn', 'friendsRankingOptIn', 'username', 'avatarIndex', 'country', 'points', 'weeklyPoints',
         'streakDays', 'longestStreak', 'totalOffsetKg', 'earnedBadges', 'lastActiveDate', 'createdAt'],
     });
 
@@ -159,17 +157,22 @@ router.get('/leaderboard', async (req, res, next) => {
         : Math.round((activityScore + streakScore) * 0.3);
 
       return {
-        id: u.id, name: friendsScope ? u.name : u.username, username: u.username, avatarIndex: u.avatarIndex ?? 0,
+        id: u.id, inGlobal: u.leaderboardOptIn === true, inFriends: u.friendsRankingOptIn === true, username: u.username, avatarIndex: u.avatarIndex ?? 0,
         points: u.points || 0, weeklyPoints: u.weeklyPoints || 0, streakDays: u.streakDays || 0,
         score, isYou: u.id === req.user.id,
       };
     });
 
     scored.sort((a, b) => b.score - a.score || b.points - a.points);
-    const ranked = scored.map((u, i) => ({ ...u, rank: i + 1 }));
+    const rank = (list) => list.map(({ inGlobal, inFriends, ...u }, i) => ({ ...u, rank: i + 1 }));
+    const friendIds = new Set(req.user.friends || []);
+    const global = rank(scored.filter((u) => u.inGlobal));
+    const yourEntry = global.find((u) => u.isYou) || null;
     res.json({
-      leaderboard: ranked.slice(0, 20),
-      yourRank: ranked.find((u) => u.isYou)?.rank || null,
+      leaderboard: global.slice(0, 20),
+      friendsLeaderboard: rank(scored.filter((u) => u.isYou || (u.inFriends && friendIds.has(u.id)))),
+      yourRank: yourEntry?.rank || null,
+      yourEntry,
       scoring: SCORING,
     });
   } catch (err) { next(err); }

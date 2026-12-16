@@ -111,6 +111,7 @@ function PrivacyCard({ user, updateUser, onPrivacySaved }) {
       const savedUser = res.data?.user || {};
       updateUser({
         leaderboardOptIn: savedUser.leaderboardOptIn ?? patch.leaderboardOptIn,
+        friendsRankingOptIn: savedUser.friendsRankingOptIn ?? patch.friendsRankingOptIn,
         aiCoachingEnabled: savedUser.aiCoachingEnabled ?? patch.aiCoachingEnabled,
       });
       if (patch.aiCoachingEnabled === false) clearAiTipsCache();
@@ -126,11 +127,18 @@ function PrivacyCard({ user, updateUser, onPrivacySaved }) {
     <div className="bg-white/2 p-5 rounded-[28px] border border-white/5 shadow-xl space-y-4">
       <h3 className="text-[11px] font-black text-forest-500 uppercase tracking-widest">Privacy</h3>
       <PrivacyToggle
-        label="Show me on the leaderboard"
+        label="Show me on the global leaderboard"
         desc="Off by default. When on, others see your username, avatar, score, points and streak."
         checked={user?.leaderboardOptIn === true}
         busy={busy}
         onChange={(v) => save({ leaderboardOptIn: v })}
+      />
+      <PrivacyToggle
+        label="Show me in friends rankings"
+        desc="Off by default. When on, your friends see your username, avatar, score, points and streak."
+        checked={user?.friendsRankingOptIn === true}
+        busy={busy}
+        onChange={(v) => save({ friendsRankingOptIn: v })}
       />
       <PrivacyToggle
         label="AI coaching"
@@ -171,7 +179,7 @@ export default function SettingsModal({ user, updateUser, onClose, onEditAvatar,
           <PrivacyCard user={user} updateUser={updateUser} onPrivacySaved={onPrivacySaved} />
           <div className="p-5 rounded-[28px] border border-white/5 text-xs text-forest-300 leading-relaxed space-y-2">
             <h3 className="text-sm font-black text-white">How your data is used</h3>
-            <p>The global and friends rankings show you only while the leaderboard setting is on. Your friends list is separate from the rankings.</p>
+            <p>The global ranking and friends rankings each have their own setting. Your friends list is separate from both.</p>
             <p>With AI coaching on, data sent to Groq may be processed outside India. Turning it off stops AI-generated tips.</p>
           </div>
           <div className="p-5 rounded-[28px] border border-red-500/15 flex flex-wrap items-center justify-between gap-4">

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Plus, Trophy, Users, MessageCircle, Send, X, Leaf, CheckCircle, Lightbulb, RefreshCw, Trash2 } from 'lucide-react';
+import { Plus, Trophy, Users, MessageCircle, Send, X, Leaf, CheckCircle, Lightbulb, RefreshCw, Settings as SettingsIcon } from 'lucide-react';
 import { AvatarDisplay, AvatarPickerModal } from './AvatarComponents';
+import SettingsModal from './SettingsModal';
 import useAuthStore from '../context/authStore';
 import { useAITips, clearAiTipsCache } from '../hooks/useData';
 import { formatCO2, fmtDate, COUNTRY_AVERAGES, computeBadges, CHALLENGES, getCurrentWeekKey } from '../utils/helpers';
@@ -207,140 +208,34 @@ function FriendChatModal({ friend, currentUser, onClose, onlineUsers }) {
   );
 }
 
-function DeleteAccountModal({ onClose, onConfirm, isLoading }) {
-  const [password, setPassword] = useState('');
-  const [confirmText, setConfirmText] = useState('');
-  const [error, setError] = useState('');
+const RANK_STYLES = [
+  { badge: 'bg-amber-400 text-black', row: 'bg-amber-400/10 border-amber-400/30' },
+  { badge: 'bg-slate-300 text-black', row: 'bg-slate-300/10 border-slate-300/25' },
+  { badge: 'bg-orange-400 text-black', row: 'bg-orange-400/10 border-orange-400/25' },
+];
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (confirmText.trim() !== 'DELETE') {
-      setError('Type DELETE to confirm');
-      return;
-    }
-    if (!password) {
-      setError('Password is required');
-      return;
-    }
-    setError('');
-    const result = await onConfirm(password);
-    if (!result?.ok) {
-      setError(result?.error || 'Could not delete account');
-    }
-  };
-
+function LeaderboardRow({ entry }) {
+  const medal = RANK_STYLES[entry.rank - 1];
   return (
-    <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="w-full max-w-md bg-forest-900 border border-red-500/30 rounded-3xl p-6 shadow-2xl space-y-4" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between">
-          <h3 className="text-base font-black text-white">Delete Account Permanently</h3>
-          <button onClick={onClose} className="p-1.5 hover:bg-white/10 rounded-full text-white transition-colors"><X size={18}/></button>
-        </div>
-        <p className="text-xs text-forest-300 leading-relaxed">
-          Deleted immediately: your account, profile, emission logs, messages, points, badges and friend links.
+    <li className={clsx('flex items-center gap-3 p-3 rounded-[20px] border', medal ? medal.row : 'border-white/5', entry.isYou && 'ring-2 ring-forest-500')}>
+      <span aria-label={`Rank ${entry.rank}`} className={clsx('shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-xs font-black tabular-nums', medal ? medal.badge : 'text-forest-500')}>{entry.rank}</span>
+      <AvatarDisplay index={entry.avatarIndex} size="sm" />
+      <div className="flex-1 min-w-0">
+        <p className="flex items-center gap-2 text-sm font-bold text-white">
+          <span className="truncate">{entry.username || 'Member'}</span>
+          {entry.isYou && <span className="shrink-0 text-[10px] bg-forest-500 px-2 py-0.5 rounded-full font-black">You</span>}
         </p>
-        <p className="text-xs text-forest-300 leading-relaxed">
-          Retained: a security audit record that the deletion took place (no name, email or emission data). This cannot be undone.
+        <p className="flex flex-wrap gap-1.5 mt-1 text-[10px] font-bold text-forest-300">
+          <span className="bg-white/5 px-2 py-0.5 rounded-full">🔥 {entry.streakDays}d</span>
+          <span className="bg-white/5 px-2 py-0.5 rounded-full">⭐ {entry.points} pts</span>
+          <span className="bg-white/5 px-2 py-0.5 rounded-full">+{entry.weeklyPoints} this week</span>
         </p>
-        <form onSubmit={handleSubmit} className="space-y-3">
-          <div>
-            <label className="block text-[10px] font-black uppercase tracking-widest text-forest-400 mb-1">Password</label>
-            <input
-              type="password"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              placeholder="Enter your password"
-              className="w-full bg-forest-950/60 border border-white/10 rounded-2xl px-4 py-3 text-white text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-            />
-          </div>
-          <div>
-            <label className="block text-[10px] font-black uppercase tracking-widest text-forest-400 mb-1">Type DELETE to confirm</label>
-            <input
-              type="text"
-              value={confirmText}
-              onChange={e => setConfirmText(e.target.value)}
-              placeholder="DELETE"
-              className="w-full bg-forest-950/60 border border-white/10 rounded-2xl px-4 py-3 text-white text-sm font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-red-500"
-            />
-          </div>
-          {error && <p role="alert" className="text-xs text-red-400 font-bold">{error}</p>}
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={onClose} className="px-4 py-2.5 rounded-2xl text-xs font-bold text-forest-300 hover:bg-white/5">Cancel</button>
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white px-5 py-2.5 rounded-2xl text-xs font-black uppercase tracking-widest transition-all"
-            >
-              {isLoading ? 'Deleting...' : 'Delete Account'}
-            </button>
-          </div>
-        </form>
       </div>
-    </div>
-  );
-}
-
-function PrivacyToggle({ label, desc, checked, onChange, busy }) {
-  return (
-    <div className="flex items-center justify-between gap-4">
-      <div>
-        <p className="text-sm font-bold text-white">{label}</p>
-        <p className="text-xs text-forest-400 mt-1">{desc}</p>
+      <div className="text-right shrink-0">
+        <p className="text-lg font-black text-white tabular-nums">{entry.score}</p>
+        <p className="text-[10px] text-forest-500 font-bold">score</p>
       </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        disabled={busy}
-        onClick={() => onChange(!checked)}
-        className={clsx('shrink-0 w-12 h-7 rounded-full p-1 transition-all disabled:opacity-50', checked ? 'bg-forest-500' : 'bg-white/10')}
-      >
-        <span className={clsx('block w-5 h-5 rounded-full bg-white transition-transform', checked ? 'translate-x-5' : 'translate-x-0')} />
-      </button>
-    </div>
-  );
-}
-
-function PrivacyCard({ user, updateUser }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-
-  const save = async (patch) => {
-    setBusy(true);
-    setError('');
-    try {
-      const res = await axios.put('/api/auth/profile', patch);
-      updateUser({
-        leaderboardOptIn: res.data.user.leaderboardOptIn,
-        aiCoachingEnabled: res.data.user.aiCoachingEnabled,
-      });
-      if (patch.aiCoachingEnabled === false) clearAiTipsCache();
-    } catch (err) {
-      setError(err.response?.data?.error || 'Could not save privacy settings');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="bg-white/2 p-5 rounded-[28px] border border-white/5 shadow-xl space-y-4">
-      <h3 className="text-[11px] font-black text-forest-500 uppercase tracking-widest">Privacy</h3>
-      <PrivacyToggle
-        label="Show me on the leaderboard"
-        desc="Off by default. When on, others see only your username, avatar and score."
-        checked={user?.leaderboardOptIn === true}
-        busy={busy}
-        onChange={(v) => save({ leaderboardOptIn: v })}
-      />
-      <PrivacyToggle
-        label="AI coaching"
-        desc="Tips and CarbonBot are generated by a third-party AI provider (Groq) that may process data outside India. Only your monthly totals by category, streak length and country are sent, never your name, email, friend code or exact location."
-        checked={user?.aiCoachingEnabled !== false}
-        busy={busy}
-        onChange={(v) => save({ aiCoachingEnabled: v })}
-      />
-      {error && <p role="alert" className="text-xs text-red-400 font-bold">{error}</p>}
-    </div>
+    </li>
   );
 }
 
@@ -353,15 +248,21 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
   const [friendCode, setFriendCode] = useState('');
   const [friendMsg, setFriendMsg] = useState('');
   const [chatFriend, setChatFriend] = useState(null);
-  const [leaderboard, setLeaderboard] = useState([]);
-  const [friendsBoard, setFriendsBoard] = useState([]);
-  const [boardScope, setBoardScope] = useState('global');
+  const [rankings, setRankings] = useState(null);
+  const [rankingError, setRankingError] = useState(false);
+  const [rankingScope, setRankingScope] = useState('global');
   const [bench, setBench] = useState(null);
   const [showAvatarModal, setShowAvatarModal] = useState(false);
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const { tips, loading: tipsLoading, error: tipsError } = useAITips(emissions, user);
   const badges = computeBadges(user, emissions, bench || undefined);
   const weekKey = getCurrentWeekKey();
+
+  const fetchLeaderboard = () => {
+    axios.get('/api/dashboard/leaderboard')
+      .then(r => { setRankings(r.data); setRankingError(false); })
+      .catch(() => setRankingError(true));
+  };
 
   useEffect(() => {
     if (!user?.id) return;
@@ -376,8 +277,7 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
   useEffect(() => {
     axios.get('/api/users/friends').then(r => setFriends(r.data));
     axios.get('/api/users/messages/unread-counts').then(r => setUnread(r.data));
-    axios.get('/api/dashboard/leaderboard').then(r => setLeaderboard(r.data.leaderboard || []));
-    axios.get('/api/dashboard/leaderboard?scope=friends').then(r => setFriendsBoard(r.data.leaderboard || []));
+    fetchLeaderboard();
     axios.get('/api/emissions/catalog').then(r => setBench(r.data.benchmarks || null)).catch(() => {});
   }, [user?.id]);
 
@@ -390,6 +290,14 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
       })
       .catch((err) => console.error('Failed to claim challenges', err));
   }, [user?.id, user?.streakDays, emissions.length, emissionsLoading]);
+
+  useEffect(() => {
+    if (activeTab === 'leaderboard') fetchLeaderboard();
+  }, [activeTab]);
+
+  const handlePrivacySaved = (patch) => {
+    if (patch.leaderboardOptIn !== undefined || patch.friendsRankingOptIn !== undefined) fetchLeaderboard();
+  };
 
   const handleDeleteAccount = async (password) => {
     const result = await deleteAccount(password);
@@ -404,7 +312,7 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
       const res = await axios.post('/api/users/connect-friend', { friendCode });
       setFriendMsg(`✅ ${res.data.message}`); setFriendCode('');
       axios.get('/api/users/friends').then(r => setFriends(r.data));
-      axios.get('/api/dashboard/leaderboard?scope=friends').then(r => setFriendsBoard(r.data.leaderboard || []));
+      fetchLeaderboard();
     } catch (err) { setFriendMsg(`❌ ${err.response?.data?.error || 'Error adding friend'}`); }
   };
 
@@ -454,11 +362,25 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
 
   const displayTips = tips && tips.length > 0 ? tips : FALLBACK_TIPS_STATIC;
 
+  const isGlobal = rankingScope === 'global';
+  const rankingRows = (isGlobal ? rankings?.leaderboard : rankings?.friendsLeaderboard) || [];
+  const ownRowBelow = isGlobal && rankings?.yourEntry && !rankingRows.some(r => r.isYou) ? rankings.yourEntry : null;
+
   return (
     <div className="space-y-6 pb-24 max-w-4xl mx-auto">
       {chatFriend && <FriendChatModal friend={chatFriend} currentUser={user} onClose={() => setChatFriend(null)} onlineUsers={online} />}
       {showAvatarModal && <AvatarPickerModal current={user?.avatarIndex} onClose={() => setShowAvatarModal(false)} onSave={async (idx) => { updateUser({ avatarIndex: idx }); setShowAvatarModal(false); await axios.put('/api/auth/profile', { avatarIndex: idx }); }} />}
-      {showDeleteModal && <DeleteAccountModal onClose={() => setShowDeleteModal(false)} onConfirm={handleDeleteAccount} isLoading={authLoading} />}
+      {showSettings && (
+        <SettingsModal
+          user={user}
+          updateUser={updateUser}
+          onClose={() => setShowSettings(false)}
+          onEditAvatar={() => { setShowSettings(false); setShowAvatarModal(true); }}
+          onPrivacySaved={handlePrivacySaved}
+          onDeleteAccount={handleDeleteAccount}
+          isDeleting={authLoading}
+        />
+      )}
 
       <div className="flex items-center justify-between px-2">
         <div className="flex items-center gap-4">
@@ -474,7 +396,10 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
             </div>
           </div>
         </div>
-        <button onClick={() => setShowLogModal(true)} className="bg-forest-500 hover:bg-forest-400 text-white p-3.5 rounded-2xl shadow-lg shadow-forest-500/20 transition-all active:scale-90"><Plus size={24}/></button>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => setShowSettings(true)} aria-label="Settings" title="Settings" className="bg-white/5 hover:bg-white/10 text-forest-300 p-3.5 rounded-2xl border border-white/5"><SettingsIcon size={24}/></button>
+          <button onClick={() => setShowLogModal(true)} className="bg-forest-500 hover:bg-forest-400 text-white p-3.5 rounded-2xl shadow-lg shadow-forest-500/20 transition-all active:scale-90"><Plus size={24}/></button>
+        </div>
       </div>
 
       <div className="bg-gradient-to-br from-forest-800/80 to-forest-950/90 p-6 rounded-[32px] border border-white/5 shadow-2xl relative overflow-hidden">
@@ -556,20 +481,6 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
             <span className="text-[11px] font-black text-forest-500 uppercase tracking-widest">Activity Logs</span>
             <span className="text-[10px] font-black text-forest-300 uppercase tracking-widest">View →</span>
           </button>
-          <PrivacyCard user={user} updateUser={updateUser} />
-          <div className="bg-white/2 p-5 rounded-[28px] border border-red-500/15 shadow-xl flex items-center justify-between gap-4">
-            <div>
-              <h3 className="text-[11px] font-black text-red-400 uppercase tracking-widest">Account Deletion</h3>
-              <p className="text-xs text-forest-400 mt-1">Permanently remove your account and associated data.</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowDeleteModal(true)}
-              className="shrink-0 flex items-center gap-2 bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 px-4 py-2.5 rounded-2xl text-xs font-black uppercase tracking-widest transition-all"
-            >
-              <Trash2 size={14} /> Delete Account
-            </button>
-          </div>
         </div>
       )}
 
@@ -680,39 +591,34 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
       )}
 
       {activeTab === 'leaderboard' && (
-        <div className="bg-white/2 p-6 rounded-[32px] border border-white/5 shadow-2xl animate-in fade-in slide-in-from-bottom-2 duration-500">
-          <div className="flex items-center justify-between mb-6">
-            <h3 className="text-[11px] font-black text-forest-500 uppercase tracking-widest flex items-center gap-2"><Trophy size={16} className="text-amber-400" /> {boardScope === 'friends' ? 'Friends Ranking' : 'Global Ranking'}</h3>
-            <span className="text-[10px] font-bold text-forest-600 bg-white/5 px-3 py-1 rounded-full uppercase tracking-tighter">Live Updates</span>
+        <div className="w-full max-w-xl mx-auto bg-white/2 p-4 sm:p-6 rounded-[32px] border border-white/5 shadow-2xl">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <h3 className="text-sm font-black text-white flex items-center gap-2"><Trophy size={16} className="text-amber-400" /> Ranking</h3>
+            <div role="group" aria-label="Ranking scope" className="flex gap-1 bg-white/5 p-1 rounded-full">
+              {[['global', 'Global'], ['friends', 'Friends']].map(([id, label]) => (
+                <button key={id} type="button" aria-pressed={rankingScope === id} onClick={() => setRankingScope(id)} className={clsx('px-4 py-1.5 rounded-full text-xs font-black', rankingScope === id ? 'bg-forest-500 text-white' : 'text-forest-300 hover:text-white')}>{label}</button>
+              ))}
+            </div>
           </div>
-          <div className="flex gap-2 mb-4">
-            {['global', 'friends'].map(sc => (
-              <button
-                key={sc}
-                type="button"
-                onClick={() => setBoardScope(sc)}
-                className={clsx('px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all', boardScope === sc ? 'bg-forest-500 text-white' : 'bg-white/5 text-forest-400 hover:bg-white/10')}
-              >
-                {sc}
-              </button>
-            ))}
-          </div>
-          {boardScope === 'global' && user?.leaderboardOptIn !== true && (
-            <p className="text-[10px] font-bold text-forest-500 uppercase tracking-widest mb-4">You are hidden from this ranking. Turn on "Show me on the leaderboard" under Privacy in Overview.</p>
+          {(isGlobal ? user?.leaderboardOptIn : user?.friendsRankingOptIn) !== true && (
+            <p className="text-xs text-forest-300 mb-4">
+              {isGlobal ? 'You are hidden from this ranking.' : 'Only you can see your row. Friends can’t see you here.'}{' '}
+              <button type="button" onClick={() => setShowSettings(true)} className="underline font-bold text-white">Change in Settings</button>
+            </p>
           )}
-          <div className="space-y-2">
-            {(boardScope === 'friends' ? friendsBoard : leaderboard).map((l, i) => (
-              <div key={l.id} className={clsx('flex items-center gap-4 p-3.5 rounded-[20px] transition-all border border-transparent', l.id === user?.id ? 'bg-forest-500/15 border-forest-500/20 ring-1 ring-forest-500/10' : 'hover:bg-white/5')}>
-                <span className={clsx("text-xs font-black w-6 text-center", i === 0 ? "text-amber-400" : i === 1 ? "text-slate-300" : i === 2 ? "text-orange-400" : "text-forest-600")}>#{i+1}</span>
-                <AvatarDisplay index={l.avatarIndex} size="sm" />
-                <span className={clsx("text-sm font-bold flex-1 truncate", l.id === user?.id ? "text-white" : "text-forest-100")}>{l.name} {l.id === user?.id && <span className="text-[9px] bg-forest-500 text-white px-2 py-0.5 rounded-full ml-2 uppercase font-black tracking-tighter">You</span>}</span>
-                <div className="text-right">
-                  <p className="text-sm font-black text-white">{l.score}</p>
-                  <p className="text-[9px] text-forest-600 font-bold uppercase tracking-tighter">Score</p>
-                </div>
-              </div>
-            ))}
-          </div>
+          {rankingError && <p role="alert" className="text-xs font-bold text-red-400 mb-3">Could not load rankings. Reopen this tab to try again.</p>}
+          {!rankings && !rankingError && <p className="text-xs text-forest-400">Loading rankings…</p>}
+          <ol className="space-y-2">
+            {rankingRows.map(entry => <LeaderboardRow key={entry.id} entry={entry} />)}
+          </ol>
+          {ownRowBelow && <ol className="mt-4 pt-4 border-t border-white/10"><LeaderboardRow entry={ownRowBelow} /></ol>}
+          {rankings && isGlobal && rankingRows.length === 0 && <p className="text-xs text-forest-400">No one is on the global ranking yet.</p>}
+          {rankings && !isGlobal && !rankingRows.some(r => !r.isYou) && (
+            <p className="text-xs text-forest-400 mt-3">
+              No friends to compare with yet. Friends appear once they turn on friends rankings.{' '}
+              <button type="button" onClick={() => setActiveTab('friends')} className="underline font-bold text-white">Add friends</button>
+            </p>
+          )}
         </div>
       )}
 
