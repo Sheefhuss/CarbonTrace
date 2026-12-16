@@ -20,7 +20,7 @@ async function monthlyStats(userId) {
   });
   const monthlyKg = rows.reduce((s, r) => s + (Number(r.kg) || 0), 0);
   const top = [...rows].sort((a, b) => Number(b.kg) - Number(a.kg))[0];
-  const totalLogs = await EmissionEntry.count({ where: { userId } }); // true count (the client list is capped at 200)
+  const totalLogs = await EmissionEntry.count({ where: { userId } }); 
   return { monthlyKg, topCategory: top?.category || null, totalLogs };
 }
 
@@ -54,7 +54,7 @@ async function aiGuard(req, res, next) {
           .filter((s) => CATEGORIES.includes(s?.category))
           .map((s) => ({ category: s.category, kg: num(s.kg, 1e7) })),
         streakDays: num(b.streakDays, 3650),
-        country: F.countryName(req.user.country), // "India", not the stored code "IND"
+        country: F.countryName(req.user.country), 
       };
       return next();
     }
