@@ -301,7 +301,7 @@ function PrivacyToggle({ label, desc, checked, onChange, busy }) {
   );
 }
 
-function PrivacyCard({ user, updateUser }) {
+function PrivacyCard({ user, updateUser, onPrivacySaved }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -310,11 +310,13 @@ function PrivacyCard({ user, updateUser }) {
     setError('');
     try {
       const res = await axios.put('/api/auth/profile', patch);
+      const savedUser = res.data?.user || {};
       updateUser({
-        leaderboardOptIn: res.data.user.leaderboardOptIn,
-        aiCoachingEnabled: res.data.user.aiCoachingEnabled,
+        leaderboardOptIn: savedUser.leaderboardOptIn ?? patch.leaderboardOptIn,
+        aiCoachingEnabled: savedUser.aiCoachingEnabled ?? patch.aiCoachingEnabled,
       });
       if (patch.aiCoachingEnabled === false) clearAiTipsCache();
+      if (onPrivacySaved) onPrivacySaved(patch);
     } catch (err) {
       setError(err.response?.data?.error || 'Could not save privacy settings');
     } finally {
@@ -361,6 +363,12 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
   const badges = computeBadges(user, emissions, bench || undefined);
   const weekKey = getCurrentWeekKey();
 
+  const fetchLeaderboard = () => {
+    axios.get('/api/dashboard/leaderboard')
+      .then(r => setLeaderboard(r.data.leaderboard || []))
+      .catch(() => {});
+  };
+
   useEffect(() => {
     if (!user?.id) return;
     const announce = () => socket.emit('user_online', user.id);
@@ -374,7 +382,7 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
   useEffect(() => {
     axios.get('/api/users/friends').then(r => setFriends(r.data));
     axios.get('/api/users/messages/unread-counts').then(r => setUnread(r.data));
-    axios.get('/api/dashboard/leaderboard').then(r => setLeaderboard(r.data.leaderboard || []));
+    fetchLeaderboard();
     axios.get('/api/emissions/catalog').then(r => setBench(r.data.benchmarks || null)).catch(() => {});
   }, [user?.id]);
 
@@ -387,6 +395,10 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
       })
       .catch((err) => console.error('Failed to claim challenges', err));
   }, [user?.id, user?.streakDays, emissions.length, emissionsLoading]);
+
+  const handlePrivacySaved = (patch) => {
+    if (patch.leaderboardOptIn !== undefined) fetchLeaderboard();
+  };
 
   const handleDeleteAccount = async (password) => {
     const result = await deleteAccount(password);
@@ -552,7 +564,7 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
             <span className="text-[11px] font-black text-forest-500 uppercase tracking-widest">Activity Logs</span>
             <span className="text-[10px] font-black text-forest-300 uppercase tracking-widest">View →</span>
           </button>
-          <PrivacyCard user={user} updateUser={updateUser} />
+          <PrivacyCard user={user} updateUser={updateUser} onPrivacySaved={handlePrivacySaved} />
           <div className="bg-white/2 p-5 rounded-[28px] border border-red-500/15 shadow-xl flex items-center justify-between gap-4">
             <div>
               <h3 className="text-[11px] font-black text-red-400 uppercase tracking-widest">Account Deletion</h3>
