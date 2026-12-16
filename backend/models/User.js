@@ -58,6 +58,8 @@ module.exports = (sequelize) => sequelize.define('User', {
   },
   emailNotifications: { type: DataTypes.BOOLEAN, defaultValue: true },
   weeklyEmailEnabled: { type: DataTypes.BOOLEAN, defaultValue: true },
+  leaderboardOptIn: { type: DataTypes.BOOLEAN, defaultValue: false },
+  aiCoachingEnabled: { type: DataTypes.BOOLEAN, defaultValue: true },
   isVerified: { type: DataTypes.BOOLEAN, defaultValue: false },
   verificationToken: { type: DataTypes.STRING },
   verificationExpires: { type: DataTypes.DATE },
