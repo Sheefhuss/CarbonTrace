@@ -423,13 +423,13 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
       </div>
 
       <div className="flex gap-1.5 bg-white/5 p-1.5 rounded-[20px] overflow-x-auto scrollbar-hide border border-white/5 shadow-inner">
-        {['overview', 'challenges', 'leaderboard', 'friends', 'badges'].map(t => (
+        {['overview', 'logs', 'challenges', 'leaderboard', 'friends', 'badges'].map(t => (
           <button 
             key={t} 
             onClick={() => setActiveTab(t)} 
             className={clsx('flex-1 py-2.5 px-5 rounded-[14px] text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap', activeTab === t ? 'bg-forest-500 text-white shadow-lg' : 'text-forest-500 hover:text-white hover:bg-white/5')}
           >
-            {t}
+            {t === 'logs' ? 'activity logs' : t}
           </button>
         ))}
       </div>
@@ -471,6 +471,32 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
               </div>
             )}
           </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('logs')}
+            className="w-full bg-white/2 hover:bg-white/5 p-4 rounded-[28px] border border-white/5 shadow-xl flex items-center justify-between transition-all active:scale-[0.99]"
+          >
+            <span className="text-[11px] font-black text-forest-500 uppercase tracking-widest">Activity Logs</span>
+            <span className="text-[10px] font-black text-forest-300 uppercase tracking-widest">View →</span>
+          </button>
+          <div className="bg-white/2 p-5 rounded-[28px] border border-red-500/15 shadow-xl flex items-center justify-between gap-4">
+            <div>
+              <h3 className="text-[11px] font-black text-red-400 uppercase tracking-widest">Account Deletion</h3>
+              <p className="text-xs text-forest-400 mt-1">Permanently remove your account and associated data.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowDeleteModal(true)}
+              className="shrink-0 flex items-center gap-2 bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 px-4 py-2.5 rounded-2xl text-xs font-black uppercase tracking-widest transition-all"
+            >
+              <Trash2 size={14} /> Delete Account
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'logs' && (
+        <div className="grid gap-4 animate-in fade-in slide-in-from-bottom-2 duration-500">
           <div className="bg-white/2 p-5 rounded-[28px] border border-white/5 shadow-xl">
             <h3 className="text-[11px] font-black text-forest-500 uppercase tracking-widest mb-4">Activity Logs</h3>
             <div className="space-y-1">
@@ -488,19 +514,6 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
                 </div>
               ))}
             </div>
-          </div>
-          <div className="bg-white/2 p-5 rounded-[28px] border border-red-500/15 shadow-xl flex items-center justify-between gap-4">
-            <div>
-              <h3 className="text-[11px] font-black text-red-400 uppercase tracking-widest">Account Deletion</h3>
-              <p className="text-xs text-forest-400 mt-1">Permanently remove your account and associated data.</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowDeleteModal(true)}
-              className="shrink-0 flex items-center gap-2 bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 px-4 py-2.5 rounded-2xl text-xs font-black uppercase tracking-widest transition-all"
-            >
-              <Trash2 size={14} /> Delete Account
-            </button>
           </div>
         </div>
       )}
