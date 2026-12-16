@@ -115,9 +115,10 @@ router.get('/leaderboard', async (req, res, next) => {
     const last = D.monthRange(1, today);
     const daysLastMonth = D.daysInMonth(last.start);
 
+    // Opted-in users, plus you so that your own row can appear in the friends ranking.
     const users = await User.unscoped().findAll({
-      where: { role: 'individual', leaderboardOptIn: true },
-      attributes: ['id', 'name', 'username', 'avatarIndex', 'country', 'points', 'weeklyPoints',
+      where: { role: 'individual', [Op.or]: [{ leaderboardOptIn: true }, { id: req.user.id }] },
+      attributes: ['id', 'leaderboardOptIn', 'username', 'avatarIndex', 'country', 'points', 'weeklyPoints',
         'streakDays', 'longestStreak', 'totalOffsetKg', 'earnedBadges', 'lastActiveDate', 'createdAt'],
     });
 
@@ -156,17 +157,22 @@ router.get('/leaderboard', async (req, res, next) => {
         : Math.round((activityScore + streakScore) * 0.3);
 
       return {
-        id: u.id, name: u.username, username: u.username, avatarIndex: u.avatarIndex ?? 0,
+        id: u.id, optedIn: u.leaderboardOptIn === true, username: u.username, avatarIndex: u.avatarIndex ?? 0,
         points: u.points || 0, weeklyPoints: u.weeklyPoints || 0, streakDays: u.streakDays || 0,
         score, isYou: u.id === req.user.id,
       };
     });
 
     scored.sort((a, b) => b.score - a.score || b.points - a.points);
-    const ranked = scored.map((u, i) => ({ ...u, rank: i + 1 }));
+    const rank = (list) => list.map(({ optedIn, ...u }, i) => ({ ...u, rank: i + 1 }));
+    const friendIds = new Set(req.user.friends || []);
+    const global = rank(scored.filter((u) => u.optedIn));
+    const yourEntry = global.find((u) => u.isYou) || null;
     res.json({
-      leaderboard: ranked.slice(0, 20),
-      yourRank: ranked.find((u) => u.isYou)?.rank || null,
+      leaderboard: global.slice(0, 20),
+      friendsLeaderboard: rank(scored.filter((u) => u.isYou || (u.optedIn && friendIds.has(u.id)))),
+      yourRank: yourEntry?.rank || null,
+      yourEntry,
       scoring: SCORING,
     });
   } catch (err) { next(err); }
