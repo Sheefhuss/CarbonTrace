@@ -404,7 +404,7 @@ router.delete('/account', authenticate, [
       }
 
       await createAuditLog(user.id, 'account_deleted', 'User', user.id, { username: user.username }, req);
-      await user.destroy({ transaction: t });
+      await user.destroy({ force: true, transaction: t });
     });
 
     clearAuthCookie(res);
