@@ -99,11 +99,14 @@ function FriendChatModal({ friend, currentUser, onClose, onlineUsers }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [deleteMenu, setDeleteMenu] = useState(null);
+  const [chatError, setChatError] = useState('');
   const bottomRef = useRef(null);
   const isOnline = onlineUsers[friend.id] || false;
 
   useEffect(() => {
-    axios.get(`/api/users/messages/${friend.id}`).then(r => setMessages(r.data));
+    axios.get(`/api/users/messages/${friend.id}`)
+      .then(r => setMessages(r.data))
+      .catch(() => setChatError('Could not load messages'));
   }, [friend.id]);
 
   useEffect(() => {
@@ -123,7 +126,10 @@ function FriendChatModal({ friend, currentUser, onClose, onlineUsers }) {
       setMessages(p => [...p, res.data]);
       socket.emit('send_message', res.data);
       setInput('');
-    } catch (err) {}
+      setChatError('');
+    } catch (err) {
+      setChatError(err.response?.data?.error || 'Message not sent');
+    }
   };
 
   const del = async (id) => {
@@ -131,7 +137,11 @@ function FriendChatModal({ friend, currentUser, onClose, onlineUsers }) {
       await axios.delete(`/api/users/messages/${id}`);
       socket.emit('delete_message', id);
       setDeleteMenu(null);
-    } catch (err) {}
+      setMessages(p => p.filter(m => m.id !== id));
+      setChatError('');
+    } catch (err) {
+      setChatError('Message not deleted');
+    }
   };
 
   const grouped = [];
@@ -181,6 +191,7 @@ function FriendChatModal({ friend, currentUser, onClose, onlineUsers }) {
           ))}
           <div ref={bottomRef} />
         </div>
+        {chatError && <p role="alert" className="px-4 py-2 text-xs text-red-400">{chatError}</p>}
         <div className="p-4 bg-white/5 border-t border-white/10 flex gap-2">
           <input 
             value={input} 
@@ -206,7 +217,7 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
   const [friendMsg, setFriendMsg] = useState('');
   const [chatFriend, setChatFriend] = useState(null);
   const [leaderboard, setLeaderboard] = useState([]);
-  const [bench, setBench] = useState(null); // authoritative benchmarks from the API
+  const [bench, setBench] = useState(null);
   const [showAvatarModal, setShowAvatarModal] = useState(false);
   const { tips, loading: tipsLoading, error: tipsError } = useAITips(emissions, user);
   const badges = computeBadges(user, emissions, bench || undefined);
@@ -228,6 +239,16 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
     axios.get('/api/dashboard/leaderboard').then(r => setLeaderboard(r.data.leaderboard || []));
     axios.get('/api/emissions/catalog').then(r => setBench(r.data.benchmarks || null)).catch(() => {});
   }, [user?.id]);
+
+  useEffect(() => {
+    if (!user?.id || emissionsLoading) return;
+    axios.post('/api/users/challenges/claim')
+      .then(({ data }) => {
+        const { claimed, ...patch } = data;
+        updateUser(patch);
+      })
+      .catch((err) => console.error('Failed to claim challenges', err));
+  }, [user?.id, user?.streakDays, emissions.length, emissionsLoading]);
 
   const addFriend = async (e) => {
     e.preventDefault();
@@ -275,13 +296,10 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
   const donutTotalKg = donutSegments.reduce((s, d) => s + d.kg, 0);
 
   const monthlyKg = monthEmissions.reduce((s, e) => s + (parseFloat(e.co2eKg) || 0), 0);
-  // Benchmarks come from the API (/api/emissions/catalog); the static table is only a fallback.
-  // The old fallback `|| 400` was a CO2-only world figure that does not match the app's CO2e totals.
   const countryAvg = bench?.countryKgPerMonth
     ?? COUNTRY_AVERAGES[user?.country]?.kgPerMonth
     ?? COUNTRY_AVERAGES.WORLD.kgPerMonth;
   const targetMonthly = bench?.targetKgPerMonth ?? 208;
-  // Compare a PROJECTED full month, not the month so far: on the 3rd of any month everyone was "below average".
   const dayOfMonth = _n.getDate();
   const daysInMonth = new Date(_n.getFullYear(), _n.getMonth() + 1, 0).getDate();
   const projectedMonthKg = monthlyKg > 0 ? (monthlyKg / dayOfMonth) * daysInMonth : 0;
@@ -322,13 +340,13 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
               <p className={clsx('text-sm font-black uppercase tracking-widest', projectedMonthKg < countryAvg ? 'text-forest-400' : 'text-amber-400')}>
                 {projectedMonthKg < countryAvg ? 'Good Performance' : 'High Usage'}
               </p>
-              <p className="text-[11px] text-forest-500 font-bold mt-1">{Math.round(Math.abs((projectedMonthKg - countryAvg)/countryAvg)*100)}% {projectedMonthKg < countryAvg ? 'below' : 'above'} your country avg (projected)</p>
+              <p className="text-[11px] text-forest-500 font-bold mt-1">{Math.round(Math.abs((projectedMonthKg - countryAvg)/countryAvg)*100)}% {projectedMonthKg < countryAvg ? 'below' : 'above'} {bench?.country && bench.country !== 'IND' ? 'world' : 'your country'} avg (projected)</p>
             </div>
           </div>
           <div className="h-3 bg-black/30 rounded-full overflow-hidden border border-white/5">
             <div className="h-full bg-forest-500 shadow-[0_0_15px_rgba(64,146,109,0.6)] transition-all duration-1000" style={{ width: `${Math.min((projectedMonthKg/countryAvg)*100, 100)}%` }}/>
           </div>
-          <p className="text-[10px] text-forest-600 font-bold mt-2">Projected from your daily average · country avg {countryAvg} kg · 1.5 °C-aligned 2030 target {targetMonthly} kg per month</p>
+          <p className="text-[10px] text-forest-600 font-bold mt-2">Projected from your daily average · {bench?.country && bench.country !== 'IND' ? 'world' : 'country'} avg {countryAvg} kg · 1.5 °C-aligned 2030 target {targetMonthly} kg per month</p>
         </div>
       </div>
 
@@ -498,8 +516,8 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
                 <AvatarDisplay index={l.avatarIndex} size="sm" />
                 <span className={clsx("text-sm font-bold flex-1 truncate", l.id === user?.id ? "text-white" : "text-forest-100")}>{l.name} {l.id === user?.id && <span className="text-[9px] bg-forest-500 text-white px-2 py-0.5 rounded-full ml-2 uppercase font-black tracking-tighter">You</span>}</span>
                 <div className="text-right">
-                  <p className="text-sm font-black text-white">{l.points}</p>
-                  <p className="text-[9px] text-forest-600 font-bold uppercase tracking-tighter">Points</p>
+                  <p className="text-sm font-black text-white">{l.score}</p>
+                  <p className="text-[9px] text-forest-600 font-bold uppercase tracking-tighter">Score</p>
                 </div>
               </div>
             ))}

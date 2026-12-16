@@ -62,7 +62,8 @@ const aiLimiter = rateLimit({
 });
 
 app.use('/api', apiLimiter);
-app.use('/api/auth', authLimiter, authRoutes);
+app.use(['/api/auth/login', '/api/auth/register', '/api/auth/forgot-password', '/api/auth/reset-password', '/api/auth/resend-verification'], authLimiter);
+app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/emissions', emissionRoutes);
 app.use('/api/activities', activityRoutes);

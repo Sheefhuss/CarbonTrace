@@ -7,10 +7,15 @@ import CarbonBot from '../components/CarbonBot';
 import { useEmissions } from '../hooks/useData';
 
 export default function DashboardPage() {
-  const { user, logout } = useAuthStore();
+  const { user, logout, refreshUser } = useAuthStore();
   const { emissions, loading, refetch } = useEmissions();
 
   const [showLogModal, setShowLogModal] = useState(false);
+
+  const handleSaved = async () => {
+    await refreshUser();
+    await refetch();
+  };
 
   if (!user) return (
     <div className="min-h-screen bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800 flex items-center justify-center">
@@ -20,11 +25,10 @@ export default function DashboardPage() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-forest-950 via-forest-900 to-forest-800">
-      {/*  */}
       {showLogModal && (
         <LogActivityModal
           onClose={() => setShowLogModal(false)}
-          onSaved={refetch}
+          onSaved={handleSaved}
         />
       )}
 
@@ -36,7 +40,6 @@ export default function DashboardPage() {
           </button>
         </div>
 
-        {/* */}
         <IndividualDashboard
           setShowLogModal={setShowLogModal}
           emissions={emissions}

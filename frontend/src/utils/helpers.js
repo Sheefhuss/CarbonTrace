@@ -140,14 +140,15 @@ const sumQty = (emissions, group, since) =>
   emissions.filter((e) => inGroup(e, group, since)).reduce((t, e) => t + (parseFloat(e.quantity) || 0), 0);
 const countEntries = (emissions, group, since) => emissions.filter((e) => inGroup(e, group, since)).length;
 
-// badges
+const isMonthEnding = (d = new Date()) => d.getDate() > new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - 7;
+
 export const BADGES = [
   { id: 'first_log',    icon: '🌱', name: 'First Step',    desc: 'Logged your first activity',            condition: (s) => s.totalLogs >= 1 },
   { id: 'week_streak',  icon: '🔥', name: '7-Day Streak',  desc: 'Used the app 7 days in a row',          condition: (s) => s.streakDays >= 7 },
   { id: 'month_streak', icon: '⚡', name: '30-Day Streak', desc: 'Used the app 30 days in a row',         condition: (s) => s.streakDays >= 30 },
   { id: 'ten_logs',     icon: '📊', name: 'Data Tracker',  desc: 'Logged 10 activities',                  condition: (s) => s.totalLogs >= 10 },
   { id: 'fifty_logs',   icon: '🏆', name: 'Committed',     desc: 'Logged 50 activities',                  condition: (s) => s.totalLogs >= 50 },
-  { id: 'below_avg',    icon: '🌍', name: 'Below Average', desc: 'Monthly footprint below world average', condition: (s) => s.monthlyKg > 0 && s.monthlyKg < s.worldAvgMonthly },
+  { id: 'below_avg',    icon: '🌍', name: 'Below Average', desc: 'Monthly footprint below world average', condition: (s) => isMonthEnding() && s.monthlyKg > 0 && s.monthlyKg < s.worldAvgMonthly },
   { id: 'offset_1t',    icon: '🌲', name: 'Tree Planter',  desc: 'Offset 1 tonne of CO₂',                condition: (s) => s.totalOffsetKg >= 1000 },
   { id: 'quiz_done',    icon: '📝', name: 'Self-Aware',    desc: 'Completed the footprint quiz',          condition: (s) => s.hasBaseline },
   { id: 'veg_week',     icon: '🥗', name: 'Green Plate',   desc: '7 plant-based meals logged',            condition: (s) => s.vegMeals >= 7 },
@@ -174,7 +175,7 @@ export const computeBadges = (user, emissions, benchmarks = DEFAULT_BENCHMARKS) 
     points: user?.points || 0,
     friends: (user?.friends || []).length,
   };
-  return BADGES.map((b) => ({ ...b, earned: b.condition(stats) }));
+  return BADGES.map((b) => ({ ...b, earned: b.condition(stats) || !!user?.earnedBadges?.includes(b.id) }));
 };
 
 const ALL_CHALLENGES = [
@@ -187,13 +188,13 @@ const ALL_CHALLENGES = [
   { id: 'five_day_logger', icon: '🔥', name: '5-Day Logger', desc: 'Keep a 5-day streak',
     target: 5, unit: 'days', points: 40, type: 'streak',
     check: (_, user) => Math.min(user?.streakDays || 0, 5) },
-  { id: 'light_footprint', icon: '🌍', name: 'Light Footprint', desc: 'Keep this month under 300 kg CO₂e (at least 5 logs)',
+  { id: 'light_footprint', icon: '🌍', name: 'Light Footprint', desc: 'Keep this month under 300 kg CO₂e with 5+ logs (checked in the last 7 days)',
     target: 1, unit: 'month', points: 80, type: 'monthly',
     check: (em) => {
       const monthStart = `${localDateKey().slice(0, 7)}-01`;
       const month = em.filter((e) => e.date >= monthStart);
       const kg = month.reduce((t, e) => t + (parseFloat(e.co2eKg) || 0), 0);
-      return month.length >= 5 && kg < 300 ? 1 : 0; // must actually be tracking, not just logging nothing
+      return isMonthEnding() && month.length >= 5 && kg < 300 ? 1 : 0;
     } },
   { id: 'cycle_hero', icon: '🚴', name: 'Cycle Hero', desc: '3 cycling or walking trips this week',
     target: 3, unit: 'trips', points: 45, type: 'weekly',
@@ -203,7 +204,7 @@ const ALL_CHALLENGES = [
     check: (em) => Math.floor(sumQty(em, VEGAN, getWeekStart())) },
 ];
 
-export const FEATURED_CHALLENGES_PER_WEEK = 3; // set to 6 to show them all
+export const FEATURED_CHALLENGES_PER_WEEK = 3;
 
 const seededShuffle = (array, seed) => {
   const result = [...array];

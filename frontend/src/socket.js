@@ -18,4 +18,6 @@ const socket = io(SOCKET_URL, {
   },
 });
 
+socket.on('connect_error', (err) => console.warn('Chat connection failed:', err.message));
+
 export default socket;

@@ -114,7 +114,7 @@ router.post('/', [
       let bonusReason = null;
       let dailyCapReached = false;
 
-      const inWindow = entryDate >= D.addDays(today, -G.SCORING_WINDOW_DAYS);
+      const inWindow = entryDate >= D.addDays(today, -G.SCORING_WINDOW_DAYS) && entryDate <= today;
       if (inWindow) {
         const scored = await EmissionEntry.count({
           where: { userId: req.user.id, date: entryDate, pointsAwarded: { [Op.gt]: 0 } },
@@ -188,7 +188,7 @@ router.delete('/:id', [param('id').isUUID().withMessage('Invalid entry id'), val
       
       await adjustPoints(req.user, -awarded, {
         transaction: t,
-        applyToWeek: String(entry.date) >= D.weekStart(D.todayYmd()),
+        applyToWeek: D.todayYmd(new Date(entry.createdAt)) >= D.weekStart(D.todayYmd()),
       });
     });
     await createAuditLog(req.user.id, 'emission_deleted', 'EmissionEntry', req.params.id, {}, req);

@@ -11,6 +11,7 @@ const errorMessage = (err, fallback) =>
   fallback;
 
 let catalogCache = null;
+let catalogOwner = null;
 
 export const useEmissions = () => {
   const [emissions, setEmissions] = useState([]);
@@ -41,12 +42,12 @@ export const useEmissions = () => {
     }
   };
 
-  // Activity list + factors come from the backend (single source of truth).
   const fetchCatalog = async () => {
-    if (catalogCache) return catalogCache;
+    if (catalogCache && catalogOwner === user?.id) return catalogCache;
     try {
       const res = await axios.get('/api/emissions/catalog');
       catalogCache = res.data;
+      catalogOwner = user?.id;
       return catalogCache;
     } catch (err) {
       console.error('Failed to fetch catalog', err);
@@ -119,7 +120,7 @@ const FAIL_COOLDOWN_MS = 30 * 60 * 1000;
 const readCache = (key) => {
   try {
     const raw = JSON.parse(localStorage.getItem(key));
-    const tips = Array.isArray(raw) ? raw : raw?.tips;   // supports old array format
+    const tips = Array.isArray(raw) ? raw : raw?.tips;
     return Array.isArray(tips) && tips.length > 0 ? tips : null;
   } catch {
     return null;
@@ -218,7 +219,6 @@ export const useAITips = (emissions, user, userLocation = null) => {
     } finally {
       setLoading(false);
     }
-    // hasData (boolean), not emissions.length: logging a new activity must not re-trigger this
   }, [hasData, cacheKey, user?.country, user?.streakDays, userLocation?.city]);
 
   useEffect(() => {

@@ -19,11 +19,12 @@ function buildSystemPrompt(user, stats) {
   const name = safeName(String(user?.name || '').split(' ')[0]);
   const country = F.normaliseCountry(user?.country || 'IND');
   const bench = F.benchmarksFor(country);
+  const avgName = F.BENCHMARKS.perCapitaYearKg[country] ? F.countryName(country) : 'World';
   const monthlyKg = Math.round(stats?.monthlyKg || 0);
   const vsAvg = monthlyKg > 0
     ? (monthlyKg < bench.countryKgPerMonth
-      ? `${Math.round(((bench.countryKgPerMonth - monthlyKg) / bench.countryKgPerMonth) * 100)}% BELOW the country average: celebrate this`
-      : `${Math.round(((monthlyKg - bench.countryKgPerMonth) / bench.countryKgPerMonth) * 100)}% ABOVE the country average: gently encourage improvement`)
+      ? `${Math.round(((bench.countryKgPerMonth - monthlyKg) / bench.countryKgPerMonth) * 100)}% BELOW the average: celebrate this`
+      : `${Math.round(((monthlyKg - bench.countryKgPerMonth) / bench.countryKgPerMonth) * 100)}% ABOVE the average: gently encourage improvement`)
     : 'no emissions logged yet this month';
   const badges = Array.isArray(user?.earnedBadges) && user.earnedBadges.length ? user.earnedBadges.join(', ') : 'none yet';
   const challenges = G.CHALLENGES.map((c) => `${c.name} +${c.points}`).join(', ');
@@ -33,7 +34,7 @@ function buildSystemPrompt(user, stats) {
 LIVE DASHBOARD DATA (always reference this):
 User's name: ${name}
 This month's emissions: ${monthlyKg > 0 ? `${monthlyKg} kg CO₂e` : 'nothing logged yet'}
-vs ${F.countryName(country)} average (${bench.countryKgPerMonth} kg CO₂e/month): ${vsAvg}
+vs ${avgName} average (${bench.countryKgPerMonth} kg CO₂e/month): ${vsAvg}
 Streak: ${Number(user?.streakDays) || 0} days | Points: ${Number(user?.points) || 0} | Activities logged: ${stats?.totalLogs || 0}
 Top emission source: ${stats?.topCategory || 'nothing logged yet'}
 Badges earned: ${badges}
@@ -43,7 +44,7 @@ ${factorLines(country)}
 Shopping factors are spend-based and use ₹${F.INR_PER_USD} per USD.
 India grid electricity: ${F.gridFactor('IND')} kg CO₂ per kWh.
 Points: +${G.POINTS_PER_ENTRY} per logged activity, +${G.POINTS_LOW_CARBON} bonus when an activity is ≤ ${G.LOW_CARBON_THRESHOLD_KG} kg CO₂e, only the first ${G.DAILY_SCORING_ENTRY_CAP} entries per day score, +${G.POINTS_DAILY_LOGIN} daily login, +${G.POINTS_REGISTRATION} registration.
-Benchmarks (kg CO₂e per person per month): ${bench.targetLabel} ≈ ${bench.targetKgPerMonth}; ${F.countryName(country)} average ${bench.countryKgPerMonth}; world average ${bench.worldKgPerMonth}.
+Benchmarks (kg CO₂e per person per month): ${bench.targetLabel} ≈ ${bench.targetKgPerMonth}; ${avgName} average ${bench.countryKgPerMonth}; world average ${bench.worldKgPerMonth}.
 Weekly challenges: ${challenges}.
 
 Your rules:

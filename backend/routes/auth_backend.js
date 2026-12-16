@@ -4,7 +4,9 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const { Op } = require('sequelize');
 const { body, validationResult } = require('express-validator');
-const { User } = require('../models');
+const { User, sequelize } = require('../models');
+const { adjustPoints } = require('../utils/points');
+const G = require('../utils/gamification');
 const { authenticate, issueAuthCookie, clearAuthCookie } = require('../middleware/auth');
 const F = require('../utils/emissionFactors');
 const D = require('../utils/dates');
@@ -13,14 +15,27 @@ const { createAuditLog } = require('../utils/audit');
 
 const router = express.Router();
 
+const touchDaily = async (userId) => {
+  await sequelize.transaction(async (t) => {
+    const user = await User.unscoped().findByPk(userId, { transaction: t, lock: t.LOCK.UPDATE });
+    const today = D.todayYmd();
+    if (user.lastActiveDate === today) return;
+    const streakDays = user.lastActiveDate === D.addDays(today, -1) ? (user.streakDays || 0) + 1 : 1;
+    await user.update(
+      { lastActiveDate: today, streakDays, longestStreak: Math.max(streakDays, user.longestStreak || 0) },
+      { transaction: t }
+    );
+    await adjustPoints(user, G.POINTS_DAILY_LOGIN, { transaction: t });
+  });
+  return User.unscoped().findByPk(userId);
+};
+
 const generateToken = (userId) =>
   jwt.sign({ id: userId }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || '7d' });
 
-/** 5-minute token for the Socket.IO handshake only (rejected by authenticate()). The 7-day login token lives in an httpOnly cookie and never reaches JavaScript. */
 const generateSocketToken = (userId) =>
   jwt.sign({ id: userId, purpose: 'socket' }, process.env.JWT_SECRET, { expiresIn: '5m' });
 
-// Sent in the body only for clients that cannot use cookies (set RETURN_TOKEN_IN_BODY=true).
 const authResponse = (res, token, user, status = 200) => {
   issueAuthCookie(res, token);
   const body = { user: pickUser(user) };
@@ -28,7 +43,6 @@ const authResponse = (res, token, user, status = 200) => {
   return res.status(status).json(body);
 };
 
-// Compared against when the account does not exist, so response time doesn't reveal which emails/usernames are registered.
 const DUMMY_HASH = bcrypt.hashSync('carbontrace-timing-guard', 12);
 
 const normaliseCountryInput = (raw) => {
@@ -84,8 +98,6 @@ const checkSmtp = () => {
 const sendVerificationEmail = async (email, token, userName) => {
   checkSmtp();
   const transporter = createTransporter();
-  // The frontend has no /verify-email page, so this link used to land on a blank route. The API endpoint verifies the
-  // token and redirects to /dashboard?verified=true. It goes through the same /api proxy/rewrite as every other call.
   const verifyUrl = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/api/auth/verify-email?token=${token}`;
   const firstName = userName?.split(' ')[0] || 'there';
 
@@ -219,7 +231,7 @@ router.post('/register', [
     }
 
     const passwordHash = await bcrypt.hash(password, 12);
-    const today = D.todayYmd(); // app timezone (toISOString() gives the UTC date, i.e. yesterday in IST before 05:30)
+    const today = D.todayYmd();
     const verificationToken = crypto.randomBytes(32).toString('hex');
     const verificationExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
@@ -231,7 +243,7 @@ router.post('/register', [
       longestStreak: 1,
       points: 10,
       weeklyPoints: 10,
-      lastWeeklyReset: D.weekStart(today), // otherwise the first login wipes the registration points from the weekly total
+      lastWeeklyReset: D.weekStart(today),
       verificationToken,
       verificationExpires,
       isVerified: false,
@@ -322,49 +334,25 @@ router.post('/login', [
     const valid = await bcrypt.compare(String(password), user?.passwordHash || DUMMY_HASH);
     if (!user || !valid) throw new AppError('Invalid credentials', 401);
 
-    const today = D.todayYmd();
-    const yesterday = D.addDays(today, -1);
-
-    let streakDays = 1;
-    if (user.lastActiveDate === today) {
-      streakDays = user.streakDays;
-    } else if (user.lastActiveDate === yesterday) {
-      streakDays = (user.streakDays || 0) + 1;
-    }
-
-    const longestStreak = Math.max(streakDays, user.longestStreak || 0);
-    const isNewDay = user.lastActiveDate !== today;
-    const loginPoints = isNewDay ? 5 : 0;
-    const weekStartStr = D.weekStart(today);
-    const shouldResetWeekly = !user.lastWeeklyReset || String(user.lastWeeklyReset) < weekStartStr;
-
-    const updateData = {
-      lastActiveDate: today,
-      streakDays,
-      longestStreak,
-      points: (user.points || 0) + loginPoints,
-      weeklyPoints: shouldResetWeekly ? loginPoints : (user.weeklyPoints || 0) + loginPoints,
-    };
-    if (shouldResetWeekly) updateData.lastWeeklyReset = weekStartStr;
-
-    await user.update(updateData);
+    const fresh = await touchDaily(user.id);
 
     const token = generateToken(user.id);
     await createAuditLog(user.id, 'login', 'User', user.id, {}, req);
 
-    const fresh = await User.unscoped().findByPk(user.id);
     authResponse(res, token, fresh);
   } catch (err) {
     next(err);
   }
 });
 
-router.get('/me', authenticate, async (req, res) => {
-  const user = await User.unscoped().findByPk(req.user.id);
-  res.json({ user: pickUser(user) });
+router.get('/me', authenticate, async (req, res, next) => {
+  try {
+    res.json({ user: pickUser(await touchDaily(req.user.id)) });
+  } catch (err) {
+    next(err);
+  }
 });
 
-// Short-lived token for the chat socket (cross-origin sockets can't rely on the cookie).
 router.get('/socket-token', authenticate, (req, res) => {
   res.json({ token: generateSocketToken(req.user.id), expiresInSeconds: 300 });
 });

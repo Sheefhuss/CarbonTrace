@@ -1,5 +1,6 @@
 'use strict';
 const express = require('express');
+const logger = require('../utils/logger');
 
 const router = express.Router();
 
@@ -21,7 +22,9 @@ const callGroq = async (payload) => {
       });
       if (r.ok) return await r.json();
       lastStatus = r.status;
-    } catch {
+      logger.warn(`Groq request failed (${r.status}): ${(await r.text()).slice(0, 300)}`);
+    } catch (err) {
+      logger.warn(`Groq request error: ${err.message}`);
       lastStatus = 502;
     }
   }
@@ -58,6 +61,7 @@ Reply ONLY with JSON: {"tips":[{"icon":"emoji","title":"...","desc":"..."}]}`;
     });
     res.json(JSON.parse(data?.choices?.[0]?.message?.content || ''));
   } catch (err) {
+    logger.warn(`AI tips failed: ${err.message}`);
     res.status(502).json({ error: err.message?.startsWith('GROQ_') || err.message === 'NO_GROQ_KEYS' ? err.message : 'TIPS_UNAVAILABLE' });
   }
 });
@@ -77,6 +81,7 @@ router.post('/chat', async (req, res) => {
     });
     res.json({ reply: data?.choices?.[0]?.message?.content || '' });
   } catch (err) {
+    logger.warn(`AI chat failed: ${err.message}`);
     res.status(502).json({ error: err.message?.startsWith('GROQ_') || err.message === 'NO_GROQ_KEYS' ? err.message : 'CHAT_UNAVAILABLE' });
   }
 });

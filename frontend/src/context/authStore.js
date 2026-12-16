@@ -19,7 +19,7 @@ const useAuthStore = create((set) => ({
   isInitializing: true,
 
   initialize: async () => {
-    try { localStorage.removeItem('token'); } catch { /* purge tokens stored by older versions */ }
+    try { localStorage.removeItem('token'); } catch {}
     try {
       const res = await axios.get('/api/auth/me');
       set({ ...session(res.data.user), isInitializing: false });
@@ -52,6 +52,15 @@ const useAuthStore = create((set) => ({
     }
   },
 
+  refreshUser: async () => {
+    try {
+      const res = await axios.get('/api/auth/me');
+      set(session(res.data.user));
+    } catch (err) {
+      console.error('Failed to refresh user', err);
+    }
+  },
+
   updateUser: (patch) => {
     set((state) => ({ user: state.user ? { ...state.user, ...patch } : state.user }));
   },
@@ -59,8 +68,8 @@ const useAuthStore = create((set) => ({
   getSocketToken: async () => (await axios.get('/api/auth/socket-token')).data.token,
 
   logout: async () => {
-    try { await axios.post('/api/auth/logout', {}); } catch { /* clear local state regardless */ }
-    try { localStorage.removeItem('token'); } catch { /* ignore */ }
+    try { await axios.post('/api/auth/logout', {}); } catch {}
+    try { localStorage.removeItem('token'); } catch {}
     set(session(null));
   },
 }));
