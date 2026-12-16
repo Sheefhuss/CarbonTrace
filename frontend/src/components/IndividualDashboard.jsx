@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Plus, Trophy, Users, MessageCircle, Send, X, Leaf, CheckCircle, Lightbulb, RefreshCw } from 'lucide-react';
+import { Plus, Trophy, Users, MessageCircle, Send, X, Leaf, CheckCircle, Lightbulb, RefreshCw, Trash2 } from 'lucide-react';
 import { AvatarDisplay, AvatarPickerModal } from './AvatarComponents';
 import useAuthStore from '../context/authStore';
 import { useAITips } from '../hooks/useData';
@@ -207,8 +207,78 @@ function FriendChatModal({ friend, currentUser, onClose, onlineUsers }) {
   );
 }
 
+function DeleteAccountModal({ onClose, onConfirm, isLoading }) {
+  const [password, setPassword] = useState('');
+  const [confirmText, setConfirmText] = useState('');
+  const [error, setError] = useState('');
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (confirmText.trim() !== 'DELETE') {
+      setError('Type DELETE to confirm');
+      return;
+    }
+    if (!password) {
+      setError('Password is required');
+      return;
+    }
+    setError('');
+    const result = await onConfirm(password);
+    if (!result?.ok) {
+      setError(result?.error || 'Could not delete account');
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="w-full max-w-md bg-forest-900 border border-red-500/30 rounded-3xl p-6 shadow-2xl space-y-4" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between">
+          <h3 className="text-base font-black text-white">Delete Account Permanently</h3>
+          <button onClick={onClose} className="p-1.5 hover:bg-white/10 rounded-full text-white transition-colors"><X size={18}/></button>
+        </div>
+        <p className="text-xs text-forest-300 leading-relaxed">
+          This permanently deletes your account, emission logs, messages, and points. This cannot be undone.
+        </p>
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <div>
+            <label className="block text-[10px] font-black uppercase tracking-widest text-forest-400 mb-1">Password</label>
+            <input
+              type="password"
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+              placeholder="Enter your password"
+              className="w-full bg-forest-950/60 border border-white/10 rounded-2xl px-4 py-3 text-white text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] font-black uppercase tracking-widest text-forest-400 mb-1">Type DELETE to confirm</label>
+            <input
+              type="text"
+              value={confirmText}
+              onChange={e => setConfirmText(e.target.value)}
+              placeholder="DELETE"
+              className="w-full bg-forest-950/60 border border-white/10 rounded-2xl px-4 py-3 text-white text-sm font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-red-500"
+            />
+          </div>
+          {error && <p role="alert" className="text-xs text-red-400 font-bold">{error}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={onClose} className="px-4 py-2.5 rounded-2xl text-xs font-bold text-forest-300 hover:bg-white/5">Cancel</button>
+            <button
+              type="submit"
+              disabled={isLoading}
+              className="bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white px-5 py-2.5 rounded-2xl text-xs font-black uppercase tracking-widest transition-all"
+            >
+              {isLoading ? 'Deleting...' : 'Delete Account'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 export default function IndividualDashboard({ setShowLogModal, emissions, emissionsLoading, refetch }) {
-  const { user, updateUser } = useAuthStore();
+  const { user, updateUser, deleteAccount, isLoading: authLoading } = useAuthStore();
   const [activeTab, setActiveTab] = useState('overview');
   const [friends, setFriends] = useState([]);
   const [unread, setUnread] = useState({});
@@ -219,6 +289,7 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
   const [leaderboard, setLeaderboard] = useState([]);
   const [bench, setBench] = useState(null);
   const [showAvatarModal, setShowAvatarModal] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
   const { tips, loading: tipsLoading, error: tipsError } = useAITips(emissions, user);
   const badges = computeBadges(user, emissions, bench || undefined);
   const weekKey = getCurrentWeekKey();
@@ -310,6 +381,7 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
     <div className="space-y-6 pb-24 max-w-4xl mx-auto">
       {chatFriend && <FriendChatModal friend={chatFriend} currentUser={user} onClose={() => setChatFriend(null)} onlineUsers={online} />}
       {showAvatarModal && <AvatarPickerModal current={user?.avatarIndex} onClose={() => setShowAvatarModal(false)} onSave={async (idx) => { updateUser({ avatarIndex: idx }); setShowAvatarModal(false); await axios.put('/api/auth/profile', { avatarIndex: idx }); }} />}
+      {showDeleteModal && <DeleteAccountModal onClose={() => setShowDeleteModal(false)} onConfirm={deleteAccount} isLoading={authLoading} />}
 
       <div className="flex items-center justify-between px-2">
         <div className="flex items-center gap-4">
@@ -416,6 +488,19 @@ export default function IndividualDashboard({ setShowLogModal, emissions, emissi
                 </div>
               ))}
             </div>
+          </div>
+          <div className="bg-white/2 p-5 rounded-[28px] border border-red-500/15 shadow-xl flex items-center justify-between gap-4">
+            <div>
+              <h3 className="text-[11px] font-black text-red-400 uppercase tracking-widest">Account Deletion</h3>
+              <p className="text-xs text-forest-400 mt-1">Permanently remove your account and associated data.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowDeleteModal(true)}
+              className="shrink-0 flex items-center gap-2 bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 px-4 py-2.5 rounded-2xl text-xs font-black uppercase tracking-widest transition-all"
+            >
+              <Trash2 size={14} /> Delete Account
+            </button>
           </div>
         </div>
       )}

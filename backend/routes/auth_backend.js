@@ -4,7 +4,7 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const { Op } = require('sequelize');
 const { body, validationResult } = require('express-validator');
-const { User, sequelize } = require('../models');
+const { User, EmissionEntry, Message, sequelize } = require('../models');
 const { adjustPoints } = require('../utils/points');
 const G = require('../utils/gamification');
 const { authenticate, issueAuthCookie, clearAuthCookie } = require('../middleware/auth');
@@ -362,6 +362,53 @@ router.post('/logout', authenticate, async (req, res, next) => {
     await createAuditLog(req.user.id, 'logout', 'User', req.user.id, {}, req);
     clearAuthCookie(res);
     res.json({ message: 'Logged out successfully' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Permanent account deletion requiring password confirmation
+router.delete('/account', authenticate, [
+  body('password').notEmpty().withMessage('Password is required to delete account'),
+], async (req, res, next) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+
+    const user = await User.unscoped().findByPk(req.user.id);
+    if (!user) throw new AppError('User not found', 404);
+
+    const valid = await bcrypt.compare(String(req.body.password), user.passwordHash || DUMMY_HASH);
+    if (!valid) throw new AppError('Invalid password', 401);
+
+    await sequelize.transaction(async (t) => {
+      await EmissionEntry.destroy({ where: { userId: user.id }, transaction: t });
+      if (Message) {
+        await Message.destroy({
+          where: { [Op.or]: [{ senderId: user.id }, { receiverId: user.id }] },
+          transaction: t,
+        });
+      }
+
+      const peers = await User.unscoped().findAll({
+        where: { id: { [Op.ne]: user.id } },
+        transaction: t,
+      });
+      for (const peer of peers) {
+        if (Array.isArray(peer.friends) && peer.friends.includes(user.id)) {
+          await peer.update(
+            { friends: peer.friends.filter((fid) => fid !== user.id) },
+            { transaction: t }
+          );
+        }
+      }
+
+      await createAuditLog(user.id, 'account_deleted', 'User', user.id, { username: user.username }, req);
+      await user.destroy({ transaction: t });
+    });
+
+    clearAuthCookie(res);
+    res.json({ message: 'Account deleted permanently' });
   } catch (err) {
     next(err);
   }

@@ -67,6 +67,19 @@ const useAuthStore = create((set) => ({
 
   getSocketToken: async () => (await axios.get('/api/auth/socket-token')).data.token,
 
+  deleteAccount: async (password) => {
+    set({ isLoading: true });
+    try {
+      await axios.delete('/api/auth/account', { data: { password } });
+      try { localStorage.clear(); } catch {}
+      set({ ...session(null), isLoading: false });
+      return { ok: true };
+    } catch (err) {
+      set({ isLoading: false });
+      return { ok: false, error: errorMessage(err, 'Could not delete account') };
+    }
+  },
+
   logout: async () => {
     try { await axios.post('/api/auth/logout', {}); } catch {}
     try { localStorage.removeItem('token'); } catch {}
