@@ -208,7 +208,36 @@ router.post('/register', [
     const role = 'individual';
 
     const exists = await User.unscoped().findOne({ where: { email } });
-    if (exists) throw new AppError('Email already registered', 409);
+    if (exists) {
+      if (exists.deletedAt) {
+        await sequelize.transaction(async (t) => {
+          await EmissionEntry.destroy({ where: { userId: exists.id }, transaction: t });
+          if (Message) {
+            await Message.destroy({
+              where: { [Op.or]: [{ senderId: exists.id }, { receiverId: exists.id }] },
+              transaction: t,
+            });
+          }
+
+          const peers = await User.unscoped().findAll({
+            where: { id: { [Op.ne]: exists.id } },
+            transaction: t,
+          });
+          for (const peer of peers) {
+            if (Array.isArray(peer.friends) && peer.friends.includes(exists.id)) {
+              await peer.update(
+                { friends: peer.friends.filter((fid) => fid !== exists.id) },
+                { transaction: t }
+              );
+            }
+          }
+
+          await exists.destroy({ force: true, transaction: t });
+        });
+      } else {
+        throw new AppError('Email already registered', 409);
+      }
+    }
 
     let username = req.body.username?.trim();
     if (username) {
